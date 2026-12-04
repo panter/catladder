@@ -109,8 +109,12 @@ Interpret "build/fix/add X" as a request to write a bead (rules above), unless t
   `city-dashboard`, `catladder`): label `spike` runs the research/evidence-review/publish workflow and takes
   precedence over `big`; label `big` runs `build-basic`, otherwise `implement`. Findings go to
   `docs/spikes/<id>-<slug>.md` as a docs-only PR (or a short bead answer). PRs go to the rig's own repo and
-  maw merges, with no merge train. Follow-ups need human approval; unresolved questions end in a `human`
-  bead. Person-ordered work follows rule 6; agent ideas carry `idee`, and refined work needs fresh human approval.
+  merges follow that rig's configured lane. Follow-ups need the applicable human approval/provenance.
+  Apply `$GC_CITY/packs/publish-gate/assets/workflows/shared/decision-policy.md` before asking a question:
+  decide technical/test/process/tooling/small-UX details and record the recommendation and reason.
+  Only genuine product preferences enter the daily product digest with one recommendation and eligible
+  reversible 24-hour defaults. Unknowns alone do not create a `human` bead; preserve existing explicit holds.
+  Person-ordered work follows rule 6; agent ideas carry `idee`, and refined work needs fresh human approval.
   **Requests to the city-city** (a feature for catladder or the dashboard, a fix in a city's config, an order or
   formula change) go through `city-beads` (MCP tools or the bundled CLI):
   `node .claude/skills/city-beads/scripts/city-bd.mjs --rig maw-city/<rig> create "<title>" …`.
