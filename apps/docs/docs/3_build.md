@@ -115,7 +115,7 @@ Each entry becomes its own job (`🔬 e2e`) in the `post-build` stage between bu
 - `services` (gitlab shape) are reachable by their alias as hostname. On github, `command` and `entrypoint` of a service are not supported
 - the job gets the build vars of the component (like the build and test jobs) plus `vars`, but **not** the runtime vars and secrets of the deployed env: post-build tests run before the deploy, also for merge requests, and should use their own services
 - `artifacts` (paths relative to the repository root) are uploaded also when the tests fail, so reports and screenshots are available for failed runs
-- post-build tests run in merge request and main branch pipelines, not in tagged releases (like lint and test). Disable a single test in an env with `env: { dev: { build: { postBuildTests: { e2e: false } } } }`
+- post-build tests run in merge request and main branch pipelines, not in tagged releases (like lint and test). Limit a test to some envs with `environments`, e.g. run the full e2e suite only on the main branch and not on every merge request push: `e2e: { command: "yarn e2e", environments: ["dev"] }`. This works for component and workspace builds; unknown env names fail the generation. Components can also disable a single test in an env with `env: { dev: { build: { postBuildTests: { e2e: false } } } }`
 
 All options of `test` (`jobImage`, `runnerVariables`, `artifacts`, `artifactsReports`, `allowFailure`) work for post-build tests too.
 
@@ -325,6 +325,46 @@ When `main` is set (including `main: {}`), `group` defaults to `catladder-main` 
 Set `cancelInProgress: true` to cancel the running main pipeline when a new push arrives. Cloud Run jobs and service updates already started still finish; the next run deploys the newer state. **This can also cancel an in-flight auto release job in the main workflow. Queueing (`false`) is the safe choice for projects with automatic releases.**
 
 This option affects only the GitHub main workflow. Review, release, stop and branch-trigger workflows keep their existing concurrency behavior, and GitLab output is unchanged.
+
+## Runners (GitHub)
+
+Every generated GitHub job runs on github's hosted `ubuntu-latest` by default. `pipelines.github.runner` changes the `runs-on` of the generated jobs — to a larger github runner, a self-hosted label, or a third-party runner provider that is much cheaper per minute:
+
+```ts
+const config = {
+  pipelines: {
+    github: {
+      runner: {
+        // build, test, lint, docker, deploy, … of all components
+        default: { provider: "celesto", size: "memory" },
+        // per job (name without emoji), optionally "<component>/<job>"
+        jobs: { test: { provider: "celesto", size: "large" } },
+        // per environment, wins over jobs and default
+        environments: { prod: "ubuntu-latest" },
+        // catladder's housekeeping jobs (image check, ✅ checks, triggers)
+        light: { provider: "celesto", size: "standard" },
+        // the release jobs (create release, release on green)
+        release: "ubuntu-latest",
+      },
+    },
+  },
+  // ...
+};
+```
+
+A plain value is the shorthand for `default`: `runner: { provider: "blacksmith" }` or `runner: "my-self-hosted-label"`.
+
+| value                               | `runs-on`                                                            |
+| ----------------------------------- | -------------------------------------------------------------------- |
+| string                              | as is                                                                |
+| `{ provider: "blacksmith", vcpu? }` | `blacksmith-<vcpu>vcpu-ubuntu-2404` (2 default, 4, 8, 16, 32)        |
+| `{ provider: "celesto", size? }`    | `celesto-<size>` (micro, small, standard, memory default, large, xl) |
+
+`light` defaults to the provider's small size (blacksmith 2 vCPU, celesto `standard`), or to `default` when that is a literal label. `release` defaults to `light`. GitHub bills every job as at least one minute, so many short housekeeping jobs add up; a provider's smallest size for `light` (celesto `micro`) avoids that at the cost of the provider's pickup time.
+
+**Runners see every secret of the jobs they run.** GitHub delivers secrets and env vars decrypted to the runner machine, so choosing a provider is a data-protection decision (region, subprocessors, the customer's DPA). Keep the environments whose secrets matter on github's runners with `environments`, and set `release` (the release jobs push with the release deploy key) to `ubuntu-latest` as well. The provider's GitHub App must be installed on the repository. The `catladder-github-runners` agent skill has the full setup, cost estimation and checklist.
+
+GitLab output is unchanged.
 
 ## Workspace Builds
 

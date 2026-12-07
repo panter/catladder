@@ -115,8 +115,18 @@ env). Sync them with:
 yarn catladder project secrets-sync-github
 ```
 
-Run this after adding/changing secrets when a github pipeline is
-enabled.
+When a GitHub pipeline is enabled, `secrets-set`, `secrets-push` and
+`config-secrets` mirror to GitHub automatically. A separate
+`secrets-sync-github` is not needed after these commands.
+
+Run the full sync only in these cases:
+
+- Initial full sync when a GitHub pipeline is first enabled (see
+  `catladder-migrate-ci-backend` step 4).
+- After a write command warned that the github cli (gh) is not
+  authenticated or no github repository was found. Authenticate `gh`
+  or fix the repository remote first, then run the sync.
+- A deliberate full resync, for example after switching `secrets.vault`.
 
 ## Local development
 
@@ -156,6 +166,11 @@ Log output goes to stdout; `--json` prints only a JSON array. It
 fails with a pointer to `project setup` / `catenv` when the declaration
 or the key file is missing. Review envs need `--review-slug`.
 
+Read-only IAM does not guarantee secret-free output. Application logs may
+contain secrets. Whether Cloud Run Admin Activity audit logs expose plain env
+values, and whether `monitoring.viewer` masks notification-channel secrets, is
+not verified. Do not describe the `logs` preset as verified secret-free access.
+
 The `vertex` preset grants `roles/aiplatform.user` (to call Vertex AI
 models, e.g. local evals). It is **not** read-only: it can use and bill
 every Vertex AI API of the project and create/change/delete Vertex AI
@@ -173,6 +188,8 @@ in a root `.env`: scripts run from the repo root must load that file
 - `catladder-builds` — build-time vars (`jobVars`) and build config
 - `catladder-deploys` — runtime deploy config
 - `catladder-pipelines` — how the generated pipelines work
+- `catladder-github-runners` — third-party GitHub runners see every
+  secret of the jobs they run; keep sensitive envs on trusted runners
 - `catladder-cli` — non-interactive CLI usage and command reference
 - `catladder-migrate-ci-backend` — moving between CI backends (the vault
   is what blocks decommissioning the old one)
