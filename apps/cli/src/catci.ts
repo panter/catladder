@@ -77,10 +77,14 @@ usage:
       running (queued=true, marker ref for the release-on-green
       workflow), fails when it concluded red
 
-  catci release github-queued-guard <head-sha> <conclusion>
+  catci release github-queued-guard <head-sha> <conclusion> [<workflow>]
       github only, guard of the release-on-green workflow: consumes the
       queue marker when it matches the completed main run and decides
-      whether the release step runs (release=true step output)
+      whether the release step runs (release=true step output); a run
+      cancelled by a newer main run hands the queued release on to it.
+      With releases.requireStatus (CATLADDER_RELEASE_REQUIRED_STATUS,
+      CATLADDER_RELEASE_GATE_WORKFLOW), it also runs when the gate's
+      <workflow> completes and releases only once the result is green
 
   catci review-app github-trigger
       github only, last job of the review workflow: once the PR's CI is
@@ -93,12 +97,14 @@ usage:
       dispatches always do, label events and ci dispatches follow the
       policy; all need the PR open and its CI green
 
-  catci publish npm --dir <dir> --env-type <envType> [--access <access>] [--registry <url>] [--dist-tag <tag>]
+  catci publish npm --dir <dir> --env-type <envType> [--access <access>] [--registry <url>] [--dist-tag <tag>] [--release-asset true]
       npmPackage deploy job: derives version + dist-tag from the
       pipeline trigger (tagged release -> tag version @latest; branch/MR
       -> 0.0.0-<slug>-<sha> canary, with next/beta branches publishing
       under their own dist-tag), stamps package.json and runs npm
-      publish (authenticated via the NPM_TOKEN secret)
+      publish (authenticated via the NPM_TOKEN secret). With
+      --release-asset true a tagged release on github also attaches
+      the packed tarball to the github release of the tag
 `;
 
 const fail = (message: string): never => {
@@ -215,9 +221,9 @@ const main = async () => {
   if (
     group === "release" &&
     command === "github-queued-guard" &&
-    args.length === 2
+    (args.length === 2 || args.length === 3)
   ) {
-    return githubQueuedGuardJob(args[0], args[1]);
+    return githubQueuedGuardJob(args[0], args[1], args[2]);
   }
   if (
     group === "review-app" &&

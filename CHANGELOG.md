@@ -1,5 +1,63 @@
 # Changelog
 
+## 5.20.0 (2026-12-07)
+
+### Minor Changes
+
+- Keep more recent Cloud Run images during post-deploy cleanup to protect images pushed by concurrent pipelines. Add the optional `imagesToKeep` deploy setting to configure image retention.
+
+## 5.19.2 (2026-12-07)
+
+### Patch Changes
+
+- Clarify that `secrets-set`, `secrets-push` and `config-secrets` automatically mirror changes to GitHub. Reserve `secrets-sync-github` for the initial sync, recovery after a mirror warning, or a deliberate full resync.
+
+## 5.19.1 (2026-12-07)
+
+### Patch Changes
+
+- changesets release: the release commit message (the whole changelog of the release) is now passed to git as a file instead of a command-line argument. Releases with a few hundred pending changesets no longer fail on linux runners with `spawn E2BIG` before the commit and tag.
+
+## 5.19.0 (2026-11-26)
+
+### Minor Changes
+
+- github: `pipelines.github.runner.release` sets the runner of the release jobs (create release, release on green) separately from `light`, so the short housekeeping jobs can move to a provider's smallest size (e.g. celesto `micro`) while the jobs holding the release deploy key stay on `ubuntu-latest`. Defaults to `light`.
+
+### Patch Changes
+
+- github: build artifacts now honor `artifactsExcludePaths` and the default excludes, like gitlab does. Node builds no longer upload `.next/cache` (often two thirds of the archive) or a build-time `.env` between jobs.
+
+## 5.18.0 (2026-11-23)
+
+### Minor Changes
+
+- GitHub: `releases.requireStatus: { context, workflow }` gates manual releases on an external result for exactly the released commit — e.g. an e2e suite that runs in its own workflow after the dev deploy and reports the commit status `e2e-main`. `create release` releases when the result is green, queues while it is pending and fails when it is red or missing; `release on green` also runs when the gate workflow completes, and the release job refuses to release when main moved on from the gated commit.
+
+## 5.17.1 (2026-11-23)
+
+### Patch Changes
+
+- GitHub: a release queued via `🚀 catladder create release` no longer gets lost when its main workflow run is replaced by a newer push (main concurrency ends the pending run as cancelled). The release-on-green guard now moves the queued release on to the newer main commit and releases when that commit's run succeeds; every marker change is a compare-and-swap, so a queued release runs at most once. The guard job additionally gets `actions: read`.
+
+## 5.17.0 (2026-11-23)
+
+### Minor Changes
+
+- `postBuildTests` entries take `environments`: the env names the test runs in, e.g. `e2e: { command: "yarn e2e", environments: ["dev"] }` runs the full e2e suite only on the main branch and not on every merge/pull request push. Works for component and workspace builds (which have no per-env overrides); unknown env names fail the generation.
+
+## 5.16.0 (2026-11-23)
+
+### Minor Changes
+
+- GitHub: `pipelines.github.runner` sets the runners of the generated jobs — a literal `runs-on` label or a third-party provider (`{ provider: "blacksmith", vcpu }`, `{ provider: "celesto", size }`), with per-job (`jobs`), per-environment (`environments`) and housekeeping (`light`) runners. Without it every job keeps `ubuntu-latest`. New agent skill `catladder-github-runners` covers measuring the Actions bill, estimating savings, the data-protection decision and the provider setup.
+
+## 5.15.0 (2026-11-20)
+
+### Minor Changes
+
+- npmPackage deploy: new `releaseAsset` option (github) attaches the packed tarball to the github release of the tag, so a release stays installable from github even when the npm publish fails.
+
 ## 5.14.0 (2026-11-12)
 
 ### Minor Changes

@@ -50,20 +50,43 @@ Stages: setup → test → build → post-build (`postBuildTests` against
 the build output, block the deploy) → deploy → verify (post-deploy
 checks), plus stop jobs for review-app teardown.
 
-## Superseded pipelines are cancelled
+## Superseded pipeline cancellation
 
-Pushing a new commit cancels the pipeline of the previous one, so the
-runners are not busy with results nobody will read.
+Cancellation on a new commit depends on the CI backend:
 
-| Pipeline               | On a new commit                             |
-| ---------------------- | ------------------------------------------- |
-| `mr`                   | cancelled                                   |
-| `mainBranch` (dev)     | cancelled, except a release already running |
-| `taggedRelease`        | **runs through** — never cancelled          |
-| agent runs (`trigger`) | **runs through** — never cancelled          |
+| Pipeline               | GitHub                                           | GitLab                                      |
+| ---------------------- | ------------------------------------------------ | ------------------------------------------- |
+| `mr`                   | cancelled                                        | cancelled                                   |
+| `mainBranch` (dev)     | runs concurrently by default; configurable below | cancelled, except a release already running |
+| `taggedRelease`        | **runs through**                                 | **runs through**                            |
+| agent runs (`trigger`) | **runs through**                                 | **runs through**                            |
 
 - **GitHub**: the generated MR workflow sets `concurrency` with
-  `cancel-in-progress: true`.
+  `cancel-in-progress: true`. Main has no concurrency block by default.
+  Set `pipelines.github.concurrency.main` to opt in:
+
+  ```ts
+  pipelines: {
+    github: {
+      concurrency: {
+        main: { group: "catladder-main", cancelInProgress: false },
+      },
+    },
+  },
+  ```
+
+  When `main` is set, `group` defaults to `catladder-main` and
+  `cancelInProgress` defaults to `false`. This serializes main runs in
+  the group; GitHub can replace an older pending run with a newer one
+  (a release queued for the replaced run moves on to the newer one).
+  Set `cancelInProgress: true` to also cancel the running main pipeline
+  on a new push. Cloud Run jobs and service updates already started
+  still finish; the next run deploys the newer state. Cancellation can
+  also cancel an in-flight auto release job in the main workflow, so
+  queueing (`false`) is the safe choice with automatic releases.
+  The option affects only the GitHub main workflow; review, release,
+  stop, branch-trigger workflows and GitLab output are unchanged.
+
 - **GitLab**: generated `workflow:auto_cancel:on_new_commit:
 interruptible`, with per-rule `none` for tags and agent runs. Every
   job carries an explicit `interruptible`, jobs that must finish
@@ -266,6 +289,14 @@ cleaned up. Re-running a single job after its upstream artifacts
 expired fails at "Download artifacts"; re-run the whole workflow
 instead. GitLab output is unchanged.
 
+## Runners (GitHub)
+
+All generated GitHub jobs run on `ubuntu-latest` unless
+`pipelines.github.runner` picks another runner — per job, per
+environment, or a third-party provider (Blacksmith, Celesto) to cut the
+Actions bill. Runners see every secret a job uses; see the
+`catladder-github-runners` skill before switching.
+
 ## Caching
 
 Cache configuration is generated per build type. **yarn** node builds
@@ -306,6 +337,8 @@ Useful CLI commands (see the `catladder-cli` skill for invocation):
 - `catladder-deploys` — deploy jobs, environments and review apps
 - `catladder-releases` — the `taggedRelease` flow and security-audit gate
 - `catladder-secrets` — env vars and secret management
+- `catladder-github-runners` — the machines GitHub jobs run on
+  (`pipelines.github.runner`), Actions costs, Blacksmith / Celesto
 - `catladder-cli` — non-interactive CLI usage and command reference
 - `catladder-migrate-ci-backend` — moving between GitLab CI and GitHub
   Actions (running both in parallel, then cutting over)
