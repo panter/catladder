@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.19.2 (2026-12-07)
+
+### Patch Changes
+
+- Clarify that `secrets-set`, `secrets-push` and `config-secrets` automatically mirror changes to GitHub. Reserve `secrets-sync-github` for the initial sync, recovery after a mirror warning, or a deliberate full resync.
+
 ## 5.19.1 (2026-12-07)
 
 ### Patch Changes
