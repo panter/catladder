@@ -1,7 +1,7 @@
 import type { Artifacts, EnvVars } from "../types";
 import type { JobImageConfig } from "../customImages/projectImages";
 import type { Services } from "../types/gitlab-ci-yml";
-import type { WithPostBuildTests } from "../postBuildTest/types";
+import type { WithNamedTests } from "../namedTests/types";
 
 import type { CatladderJob, CatladderJobCache } from "../types/jobs";
 
@@ -255,7 +255,7 @@ export type BuildConfigBase = {
         releaseFiles?: string[];
       };
 } & WithCacheConfig &
-  WithPostBuildTests;
+  WithNamedTests;
 
 export type BuildConfigNodeBase = BuildConfigBase & {
   /**
@@ -457,7 +457,7 @@ export type BuildConfigFromWorkspace = {
    */
   artifactsExcludePaths?: string[];
 } & WithCacheConfig &
-  WithPostBuildTests;
+  WithNamedTests;
 export type BuildConfigStandalone =
   | BuildConfigNode
   | BuildConfigNodeStatic
@@ -525,7 +525,7 @@ export type WorkspaceBuildConfigBase = {
    */
   jobTags?: string[];
 } & WithCacheConfig &
-  WithPostBuildTests;
+  WithNamedTests;
 
 export type WorkspaceBuildConfigNode = {
   type: "node";

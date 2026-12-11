@@ -7,9 +7,10 @@ import type {
 import type { CatladderJobSpec } from "../types/jobs";
 import { CatladderJob } from "../types/jobs";
 import {
-  assertUniquePostBuildTestNames,
+  assertUniqueNamedTestNames,
   createPostBuildTestJobs,
-} from "../postBuildTest/createPostBuildTestJobs";
+  createTestsJobs,
+} from "../namedTests/createNamedTestJobs";
 import { createVerifyJobs } from "../verify/createVerifyJobs";
 
 const injectDefaultVarsInCustomJobs = (
@@ -36,13 +37,14 @@ const getCustomJobs = (context: ComponentContext) => {
 export const createJobsForComponentContext = async (
   context: ComponentContext,
 ): Promise<CatladderJob[]> => {
-  const [buildJobs, postBuildTestJobs, deployJobs, verifyJobs] =
+  const [buildJobs, testsJobs, postBuildTestJobs, deployJobs, verifyJobs] =
     await Promise.all([
       context.build.type !== "disabled"
         ? BUILD_TYPES[context.build.buildType].jobs(
             context as ComponentContextWithBuild,
           )
         : [],
+      createTestsJobs(context),
       createPostBuildTestJobs(context),
       context.componentConfig.deploy !== false
         ? DEPLOY_TYPES[context.componentConfig.deploy.type].jobs(context)
@@ -52,10 +54,15 @@ export const createJobsForComponentContext = async (
 
   const customJobs = getCustomJobs(context);
   const otherJobs = [...buildJobs, ...deployJobs, ...verifyJobs, ...customJobs];
-  assertUniquePostBuildTestNames(context, postBuildTestJobs, otherJobs);
+  assertUniqueNamedTestNames(
+    context,
+    [...testsJobs, ...postBuildTestJobs],
+    otherJobs,
+  );
 
   return [
     ...buildJobs,
+    ...testsJobs,
     ...postBuildTestJobs,
     ...deployJobs,
     ...verifyJobs,

@@ -35,6 +35,8 @@ import { GITHUB_SCRIPTS_FOLDER, GithubScriptFiles } from "./scriptFiles";
 import { getReviewAppsConfig, isReviewDeployGated } from "../../reviewApps";
 import { GithubRunners } from "./runners";
 import {
+  andIf,
+  prHasLabelCondition,
   getGatedReviewDeliveryJobIds,
   getInRunDeployCondition,
   makeReviewAppAggregateJob,
@@ -236,6 +238,7 @@ export class GithubBackend implements PipelineBackend {
       // build every job of the trigger up front: partitioning the manual
       // jobs needs the whole dependency graph.
       // NOTE: agent jobs are gitlab-only and skipped on github
+      const labelConditionedIds = new Set<string>();
       const triggerJobs = new Map<
         string,
         { githubJob: GithubJob; job: CatladderJob; context: Context }
@@ -258,6 +261,15 @@ export class GithubBackend implements PipelineBackend {
               context.env,
               job.name,
             );
+            // on-demand jobs (opt-in label): skipped without the label,
+            // which the aggregate check must tolerate
+            if (job.onlyWithMrLabel) {
+              githubJob.if = andIf(
+                githubJob.if,
+                prHasLabelCondition(job.onlyWithMrLabel),
+              );
+              labelConditionedIds.add(id);
+            }
             contextJobIds.add(id);
             triggerJobs.set(id, { githubJob, job, context });
           }),
@@ -490,6 +502,10 @@ export class GithubBackend implements PipelineBackend {
                   ...workflowJobs,
                   ...makeAggregateCheckJob(workflowJobs, [
                     ...inRunDeliveryIds,
+                    // on-demand jobs without their opt-in label
+                    ...[...labelConditionedIds].filter(
+                      (id) => id in workflowJobs,
+                    ),
                     // skipped on purpose with the chains it gates
                     ...Object.keys(markerJobs),
                   ]),
