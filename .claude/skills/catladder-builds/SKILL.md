@@ -133,9 +133,11 @@ builds: {
   rule on `$CI_MERGE_REQUEST_LABELS`, github job `if`; its skip doesn't
   fail `catladder ✅`). Read at pipeline start: after labelling, push again
   (gitlab: or "Run pipeline"); a github re-run sees the old labels. No
-  effect on main-branch pipelines.
+  effect on main-branch pipelines. Label matching is case-sensitive on
+  gitlab and case-insensitive on github.
 - `environments`: `["dev"]` = main branch only, `["review"]` = MR/PR only.
-- Not in tagged releases. Names `lint`, `test`, `audit` are reserved.
+- Not in tagged releases. Names `lint`, `test`, `audit` are reserved
+  even when excluded by `environments`; disabled (`false`) entries are allowed.
 
 ## Post-build tests (e2e against the build)
 

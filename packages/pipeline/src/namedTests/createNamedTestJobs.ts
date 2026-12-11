@@ -146,16 +146,13 @@ export const createNamedTestJobs = async (
   if (context.trigger === "taggedRelease") {
     return [];
   }
-  const tests = Object.entries(getNamedTestsConfig(context, kind) ?? {})
-    .filter(
-      (entry): entry is [string, NamedTestJobConfig] => entry[1] !== false,
-    )
-    .filter(([name, test]) => runsInEnv(context, kind, name, test));
-  if (tests.length === 0) {
-    return [];
-  }
+  const enabledTests = Object.entries(
+    getNamedTestsConfig(context, kind) ?? {},
+  ).filter(
+    (entry): entry is [string, NamedTestJobConfig] => entry[1] !== false,
+  );
   if (kind === "tests") {
-    const reserved = tests.find(([name]) =>
+    const reserved = enabledTests.find(([name]) =>
       RESERVED_TEST_NAMES.includes(name.toLowerCase()),
     );
     if (reserved) {
@@ -163,6 +160,13 @@ export const createNamedTestJobs = async (
         `${context.name}: tests.${reserved[0]} is reserved for the built-in ${reserved[0]} job, configure it with the \`${reserved[0].toLowerCase()}\` key of the build instead`,
       );
     }
+  }
+
+  const tests = enabledTests.filter(([name, test]) =>
+    runsInEnv(context, kind, name, test),
+  );
+  if (tests.length === 0) {
+    return [];
   }
 
   const nodeBuild = isNodeBuild(context);

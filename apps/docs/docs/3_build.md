@@ -101,9 +101,10 @@ builds: {
 - options: `command` (string or list, required), `jobImage`, `services`, `vars`, `runnerVariables`, `timeout`, `artifacts`, `artifactsReports`, `allowFailure`, `environments`, `optInLabel` — the same as for [post-build tests](#post-build-tests); `false` disables an entry
 - it is a **quality gate** like lint and test (the deploy waits for it) — unless it may fail (`allowFailure: true`) or only runs on demand (`optInLabel`): then deploys don't wait for it, so a long coverage run doesn't delay the dev deploy
 - `environments` limits it to some envs: `["dev"]` main branch only, `["review"]` merge/pull requests only. Unknown env names fail the generation
+- Label matching is case-sensitive on gitlab and case-insensitive on github.
 - `optInLabel`: in merge/pull request pipelines the job only runs when the MR/PR carries the label (gitlab: a `when: never` rule on `$CI_MERGE_REQUEST_LABELS`; github: a job `if` on the pull request labels, and its skip doesn't fail the `catladder ✅` check). Other pipelines are not affected. The label is read when the pipeline starts: after adding it, push again (gitlab: or "Run pipeline" on the merge request) — a re-run of a github workflow still sees the old labels
 - not in tagged-release pipelines (like lint and test)
-- the names `lint`, `test` and `audit` are reserved for the built-in jobs
+- the names `lint`, `test` and `audit` are reserved for the built-in jobs even when excluded by `environments`; disabled (`false`) entries are allowed
 
 Prefer `tests` over `customJobs` for such jobs: `customJobs` are raw job specs without the install, cache and image defaults, and their gitlab-shaped `rules` don't work on github.
 

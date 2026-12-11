@@ -312,6 +312,45 @@ describe("tests", () => {
     ).rejects.toThrow(/tests.lint is reserved for the built-in lint job/);
   });
 
+  it.each(["lint", "test", "audit"])(
+    "rejects reserved name %s even when excluded from the current env",
+    async (name) => {
+      await expect(
+        jobNames({
+          ...BASE,
+          components: {
+            web: {
+              dir: "web",
+              build: {
+                type: "node",
+                tests: { [name]: { command: "echo test", environments: [] } },
+              },
+              deploy: DEPLOY,
+            },
+          },
+        }),
+      ).rejects.toThrow(`tests.${name} is reserved`);
+    },
+  );
+
+  it("allows disabled entries with reserved names", async () => {
+    await expect(
+      jobNames({
+        ...BASE,
+        components: {
+          web: {
+            dir: "web",
+            build: {
+              type: "node",
+              tests: { lint: false, test: false, audit: false },
+            },
+            deploy: DEPLOY,
+          },
+        },
+      }),
+    ).resolves.toBeDefined();
+  });
+
   it("rejects unknown env names", async () => {
     await expect(
       jobNames(WORKSPACE_CONFIG({ environments: ["deev"] })),

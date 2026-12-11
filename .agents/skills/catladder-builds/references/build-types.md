@@ -39,7 +39,9 @@ by alias), `vars?: Record<string,string>`, `environments?: string[]`
 unknown names fail generation) and `optInLabel?: string` (in MR/PR
 pipelines only run when the MR/PR carries the label). With
 `allowFailure: true` or `optInLabel` the job is no quality gate (deploys
-don't wait for it). `tests` names `lint`/`test`/`audit` are reserved. The job gets the build
+don't wait for it). `tests` names `lint`/`test`/`audit` are reserved even when excluded by
+`environments`; disabled (`false`) entries are allowed. Label matching is
+case-sensitive on gitlab and case-insensitive on github. The job gets the build
 artifacts, the build vars and `vars` (not the deployed env's runtime
 vars), installs dependencies for node builds, and uploads `artifacts`
 also on failure.
