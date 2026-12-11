@@ -70,6 +70,43 @@ caching and variables around them.
 See the [build reference](./4_agents/skills/catladder-builds/references/build-types.md)
 for the full set of options.
 
+## Additional test jobs (`tests`)
+
+`lint`, `test` and `audit` are fixed slots. Declare further jobs in the `test` stage — in parallel to them, against the sources — as named `tests` in the build config, e.g. a typecheck, or a **non-gating coverage report next to the gating test** in a turbo monorepo (where the coverage run can't use the turbo cache and would otherwise make every merge request wait):
+
+```ts
+builds: {
+  base: {
+    type: "node",
+    test: { command: "pnpm test" }, // the gate, fast thanks to the turbo cache
+    tests: {
+      coverage: {
+        command: [
+          "COVERAGE=true pnpm exec turbo run test --only --force --continue",
+          "node scripts/coverage-summary.mjs",
+        ],
+        allowFailure: true,
+        artifacts: { paths: ["coverage-summary.md"], when: "always" },
+        environments: ["dev", "review"], // main branch + merge requests ...
+        optInLabel: "coverage", // ... but merge requests only with this label
+      },
+      typecheck: { command: "pnpm typecheck" },
+    },
+  },
+},
+```
+
+- each entry becomes its own job `🧪 <name>` and gets what the built-in test job gets: for node builds the node version, the dependency install and the node cache; the default job image (custom builds: their `jobImage`); the build vars of the component; `runnerVariables`. `command` runs in the build directory
+- works on [workspace builds](#workspace-builds) (`builds.<name>.tests`) and on component builds of any type
+- options: `command` (string or list, required), `jobImage`, `services`, `vars`, `runnerVariables`, `timeout`, `artifacts`, `artifactsReports`, `allowFailure`, `environments`, `optInLabel` — the same as for [post-build tests](#post-build-tests); `false` disables an entry
+- it is a **quality gate** like lint and test (the deploy waits for it) — unless it may fail (`allowFailure: true`) or only runs on demand (`optInLabel`): then deploys don't wait for it, so a long coverage run doesn't delay the dev deploy
+- `environments` limits it to some envs: `["dev"]` main branch only, `["review"]` merge/pull requests only. Unknown env names fail the generation
+- `optInLabel`: in merge/pull request pipelines the job only runs when the MR/PR carries the label (gitlab: a `when: never` rule on `$CI_MERGE_REQUEST_LABELS`; github: a job `if` on the pull request labels, and its skip doesn't fail the `catladder ✅` check). Other pipelines are not affected. The label is read when the pipeline starts: after adding it, push again (gitlab: or "Run pipeline" on the merge request) — a re-run of a github workflow still sees the old labels
+- not in tagged-release pipelines (like lint and test)
+- the names `lint`, `test` and `audit` are reserved for the built-in jobs
+
+Prefer `tests` over `customJobs` for such jobs: `customJobs` are raw job specs without the install, cache and image defaults, and their gitlab-shaped `rules` don't work on github.
+
 ## Post-build tests
 
 Lint and test jobs run in parallel with the build, against the sources. Some tests need the **built app** instead, for example an e2e suite against the production build (`next build` + `next start`) with a database. Declare them as `postBuildTests` in the build config:
@@ -111,11 +148,12 @@ Each entry becomes its own job (`🔬 e2e`) in the `post-build` stage between bu
 - it gets the **build artifacts** of the build job (e.g. `.next`, `dist` and your `artifactsPaths`) and, for node builds, installs the dependencies (from the cache) before running `command` in the build directory
 - builds without build artifacts (`rails`, or `buildCommand: false`) run the post-build tests after the build without artifacts
 - `command` starts the app itself if it needs one, e.g. with playwright's [`webServer`](https://playwright.dev/docs/test-webserver) option running `next start`
-- it is a **quality gate**: the deploy of the env waits for it, so a failing post-build test blocks the deploy. On github, it is part of the `catladder ✅` check of pull requests; on gitlab, it fails the merge request pipeline. Set `allowFailure: true` for checks that should only report
+- it is a **quality gate**: the deploy of the env waits for it, so a failing post-build test blocks the deploy. On github, it is part of the `catladder ✅` check of pull requests; on gitlab, it fails the merge request pipeline. Set `allowFailure: true` for checks that should only report: a test that may fail is no quality gate, so the deploy doesn't wait for it
 - `services` (gitlab shape) are reachable by their alias as hostname. On github, `command` and `entrypoint` of a service are not supported
 - the job gets the build vars of the component (like the build and test jobs) plus `vars`, but **not** the runtime vars and secrets of the deployed env: post-build tests run before the deploy, also for merge requests, and should use their own services
 - `artifacts` (paths relative to the repository root) are uploaded also when the tests fail, so reports and screenshots are available for failed runs
 - post-build tests run in merge request and main branch pipelines, not in tagged releases (like lint and test). Limit a test to some envs with `environments`, e.g. run the full e2e suite only on the main branch and not on every merge request push: `e2e: { command: "yarn e2e", environments: ["dev"] }`. This works for component and workspace builds; unknown env names fail the generation. Components can also disable a single test in an env with `env: { dev: { build: { postBuildTests: { e2e: false } } } }`
+- run a test in merge requests only on demand with `optInLabel` (see [additional test jobs](#additional-test-jobs-tests))
 
 All options of `test` (`jobImage`, `runnerVariables`, `artifacts`, `artifactsReports`, `allowFailure`) work for post-build tests too.
 

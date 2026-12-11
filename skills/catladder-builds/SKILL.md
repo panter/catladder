@@ -1,6 +1,6 @@
 ---
 name: catladder-builds
-description: Configuring how a component is built in a catladder project — the `build` config in catladder.ts (build types node / rails / meteor / custom, build & start commands, artifacts, caching, lint/test/audit jobs, the Docker image, project-declared job images, and shared workspace builds). Use when adding or changing a component's build, choosing a build type, wiring a Dockerfile/nginx image, declaring a custom CI job image (`images` config), tuning the build/test/lint jobs, adding e2e tests against the build (`postBuildTests`), or setting up a monorepo workspace build. Triggers on "build config", "postBuildTests", "post-build test", "e2e", "playwright", "buildCommand", "build type", "Dockerfile", "docker image", "job image", "jobImage", "custom image", "project image", "rails build", "monorepo build", "artifacts".
+description: Configuring how a component is built in a catladder project — the `build` config in catladder.ts (build types node / rails / meteor / custom, build & start commands, artifacts, caching, lint/test/audit jobs, the Docker image, project-declared job images, and shared workspace builds). Use when adding or changing a component's build, choosing a build type, wiring a Dockerfile/nginx image, declaring a custom CI job image (`images` config), tuning the build/test/lint jobs, adding extra test-stage jobs next to test (`tests`, e.g. a typecheck or a non-gating coverage report), adding e2e tests against the build (`postBuildTests`), or setting up a monorepo workspace build. Triggers on "build config", "tests", "coverage", "extra test job", "typecheck job", "postBuildTests", "post-build test", "e2e", "playwright", "buildCommand", "build type", "Dockerfile", "docker image", "job image", "jobImage", "custom image", "project image", "rails build", "monorepo build", "artifacts".
 ---
 
 # Component builds with catladder
@@ -66,6 +66,9 @@ type: `build: { from: "web" }` (see workspace builds below).
   won't run).
 - `lint` / `test` / `audit` — customize (`{ command, jobImage, … }`) or
   set to `false` to disable that job.
+- `tests` — named **additional jobs in the `test` stage**, in parallel to
+  lint/test/audit (e.g. a typecheck, or a non-gating coverage report).
+  Each entry becomes a job `🧪 <name>` (see below).
 - `postBuildTests` — named tests against the **build output** (e.g. an
   e2e suite against the production build with a Postgres service). Each
   entry becomes a job in the `post-build` stage between build and deploy
@@ -85,6 +88,52 @@ type: `build: { from: "web" }` (see workspace builds below).
 - `docker` — the image build strategy: a built-in
   (`{ type: "nginx" | "node" | "meteor" }`) or
   `{ type: "custom" }` (expects a `Dockerfile`).
+
+## Additional test jobs (`tests`)
+
+`lint` / `test` / `audit` are fixed slots. Anything else that runs
+against the sources goes into `tests` — never append it to
+`test.command` (serial, shares the gate's allowFailure/artifacts) and
+never use `customJobs` for it:
+
+```ts
+builds: {
+  base: {
+    type: "node",
+    test: { command: "pnpm test" },           // stays the gate
+    tests: {
+      coverage: {                             // job `🧪 coverage`
+        command: [
+          "COVERAGE=true pnpm exec turbo run test --only --force --continue",
+          "node scripts/coverage-summary.mjs",
+        ],
+        allowFailure: true,                   // report only: deploys don't wait
+        artifacts: { paths: ["coverage-summary.md"], when: "always" },
+        environments: ["dev", "review"],      // main branch + MRs/PRs …
+        optInLabel: "coverage",               // … MRs/PRs only with this label
+      },
+      typecheck: { command: "pnpm typecheck" },
+    },
+  },
+},
+```
+
+- Same options as `postBuildTests` entries (`command` required,
+  `jobImage`, `services`, `vars`, `runnerVariables`, `timeout`,
+  `artifacts`, `artifactsReports`, `allowFailure`, `environments`,
+  `optInLabel`); `false` disables an entry. Works on workspace builds
+  and component builds of any type.
+- Gets what the built-in test job gets: node version, dependency install,
+  node cache (node builds), default job image, build vars.
+- Quality gate like `test` (deploys wait) — **unless** `allowFailure: true`
+  or `optInLabel` is set: then nothing waits for it.
+- `optInLabel`: in MR/PR pipelines only runs when the label is set (gitlab
+  rule on `$CI_MERGE_REQUEST_LABELS`, github job `if`; its skip doesn't
+  fail `catladder ✅`). Read at pipeline start: after labelling, push again
+  (gitlab: or "Run pipeline"); a github re-run sees the old labels. No
+  effect on main-branch pipelines.
+- `environments`: `["dev"]` = main branch only, `["review"]` = MR/PR only.
+- Not in tagged releases. Names `lint`, `test`, `audit` are reserved.
 
 ## Post-build tests (e2e against the build)
 
@@ -115,7 +164,8 @@ build: {
   it after the build.
 - It is a quality gate: the env's deploy waits for it; on github it is
   part of the `catladder ✅` required check. `allowFailure: true` makes
-  it report-only.
+  it report-only (and the deploy no longer waits for it). `optInLabel`
+  runs it in MRs/PRs only on demand (see `tests` above).
 - It gets the build vars plus `vars`, **not** the deployed env's
   runtime vars/secrets — use services instead of the real database.
 - Artifacts are uploaded also when the job fails.
@@ -137,7 +187,7 @@ build: {
 
 ## Job timeouts
 
-`lint`, `test`, `audit` (build config), `postBuildTests` entries and the
+`lint`, `test`, `audit` (build config), `tests` and `postBuildTests` entries and the
 component's `verify` accept an optional `timeout`, a duration with units:
 
 ```ts
