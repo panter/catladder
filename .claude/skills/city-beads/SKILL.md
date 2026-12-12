@@ -24,7 +24,7 @@ the human that bead access needs a one-time sign-in with their panter.ch Google
 account and a click on Allow. Run the bundled client with `login`, then repeat
 the original command after it succeeds. It waits up to five minutes; relay the
 printed authorization URL if the browser cannot open. Tailscale and an entry in
-the city's people.toml are required.
+the city's people register are required.
 
 Never print, copy, or inspect the stored token. Tokens can be revoked at
 `https://colab-city.angora-dojo.ts.net/beads/tokens`. A 401 requires login again;
@@ -109,11 +109,10 @@ the description and leave the waiting bead unapproved until the blocker is close
 "ja, freigeben", "let the city do it"), run `approve <id> <their exact words>`
 (MCP tool `approve`). The server records the approval under the person's name,
 which the city's dispatcher accepts, and keeps the quote as a comment; it needs
-the `approve` permission for the target city/rig in people.toml. Never approve on your own initiative, never
+the `approve` permission for the target city/rig in people register. Never approve on your own initiative, never
 for follow-ups you proposed, and never by other means (bd over SSH, labels):
 the dispatcher strips those. If available, the `city-handoff` skill describes the city's work
 format. Bead edits require the corresponding grant; this API never dispatches workflows.
-
 
 ## Answering plan questions
 
@@ -126,7 +125,7 @@ node "$CITY_BD" plan-feedback <id> <gate> "<answer>" "<person's exact words>"
 
 The quote must be the person's exact words, never an agent's inferred answer.
 This requires `po_feedback` for the target city/rig. The server posts
-`/plan-feedback <gate> <answer>` under the person's people.toml name and a
+`/plan-feedback <gate> <answer>` under the person's people register name and a
 separate agent-authored provenance comment with the quote. Never answer or
 approve a plan gate on your own initiative.
 
@@ -179,7 +178,7 @@ Use `city-bd decision-feedback <gate-id> --option <key> <quote...>` or
 (MCP `decision_feedback`, REST `POST …/decision-feedback`) **only on the
 signed-in person's explicit words, never on your own initiative**. Quote their
 exact words; empty/whitespace quotes are rejected. Requires `po_feedback` for
-the city/rig, people.toml membership and visibility. The server reads the open
+the city/rig, people register membership and visibility. The server reads the open
 human gate afresh and validates the decision. It posts `/feedback (<key>)` or
 `/feedback <text>` as the person on the gate bead, adds only `answered`, and
 records the exact quote in a separate agent provenance comment. PR links are
