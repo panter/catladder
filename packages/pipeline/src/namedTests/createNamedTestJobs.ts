@@ -12,22 +12,36 @@ import type { ComponentContext, WorkspaceContext } from "../types/context";
 import type { Requirement } from "../types/jobs";
 import { CatladderJob } from "../types/jobs";
 import { ensureArray } from "../utils";
-import type { PostBuildTestConfig, PostBuildTestsConfig } from "./types";
+import type { NamedTestJobConfig, TestsConfig } from "./types";
 
 export const POST_BUILD_TEST_STAGE = "post-build";
 
-export const postBuildTestJobName = (name: string) => `🔬 ${name}`;
+/**
+ * the two kinds of named test jobs: `tests` run in the test stage next
+ * to lint / test / audit, `postBuildTests` after the build against its
+ * output
+ */
+export type NamedTestKind = "tests" | "postBuildTests";
 
-const getPostBuildTestsConfig = (
+export const postBuildTestJobName = (name: string) => `🔬 ${name}`;
+export const testJobName = (name: string) => `🧪 ${name}`;
+
+/**
+ * names of the built-in test-stage jobs, configured with their own keys
+ */
+const RESERVED_TEST_NAMES = ["lint", "test", "audit"];
+
+const getNamedTestsConfig = (
   context: ComponentContext | WorkspaceContext,
-): PostBuildTestsConfig | undefined => {
+  kind: NamedTestKind,
+): TestsConfig | undefined => {
   if (context.type === "workspace") {
-    return context.build.config.postBuildTests;
+    return context.build.config[kind];
   }
   if (context.build.type === "disabled") {
     return undefined;
   }
-  return context.build.config.postBuildTests;
+  return context.build.config[kind];
 };
 
 /**
@@ -94,15 +108,16 @@ const getDefaultImage = (context: ComponentContext | WorkspaceContext) => {
  */
 const runsInEnv = (
   context: ComponentContext | WorkspaceContext,
+  kind: NamedTestKind,
   name: string,
-  test: PostBuildTestConfig,
+  test: NamedTestJobConfig,
 ) => {
   if (test.environments === undefined) {
     return true;
   }
   if (!Array.isArray(test.environments)) {
     throw new Error(
-      `${context.name}: postBuildTests.${name}.environments must be a list of env names, got: ${JSON.stringify(test.environments)}`,
+      `${context.name}: ${kind}.${name}.environments must be a list of env names, got: ${JSON.stringify(test.environments)}`,
     );
   }
   // a typo would silently drop the test everywhere
@@ -110,29 +125,46 @@ const runsInEnv = (
   const unknown = test.environments.filter((env) => !knownEnvs.includes(env));
   if (unknown.length > 0) {
     throw new Error(
-      `${context.name}: postBuildTests.${name}.environments contains unknown env(s) ${unknown.join(", ")} (known: ${knownEnvs.join(", ")})`,
+      `${context.name}: ${kind}.${name}.environments contains unknown env(s) ${unknown.join(", ")} (known: ${knownEnvs.join(", ")})`,
     );
   }
   return test.environments.includes(context.env);
 };
 
 /**
- * jobs for `postBuildTests`: they run after the build in the `post-build`
- * stage, against the build artifacts, and act as quality gates, so a
- * failing post-build test blocks the deploy.
+ * jobs for `tests` (test stage, in parallel to lint / test / audit) or
+ * `postBuildTests` (post-build stage, after the build, against the build
+ * artifacts). Both are quality gates — a failing one blocks the deploy —
+ * unless they may fail (`allowFailure`) or only run on demand
+ * (`optInLabel`).
  */
-export const createPostBuildTestJobs = async (
+export const createNamedTestJobs = async (
   context: ComponentContext | WorkspaceContext,
+  kind: NamedTestKind,
 ): Promise<CatladderJob[]> => {
   // like lint and test: tagged releases deploy what was already tested
   if (context.trigger === "taggedRelease") {
     return [];
   }
-  const tests = Object.entries(getPostBuildTestsConfig(context) ?? {})
-    .filter(
-      (entry): entry is [string, PostBuildTestConfig] => entry[1] !== false,
-    )
-    .filter(([name, test]) => runsInEnv(context, name, test));
+  const enabledTests = Object.entries(
+    getNamedTestsConfig(context, kind) ?? {},
+  ).filter(
+    (entry): entry is [string, NamedTestJobConfig] => entry[1] !== false,
+  );
+  if (kind === "tests") {
+    const reserved = enabledTests.find(([name]) =>
+      RESERVED_TEST_NAMES.includes(name.toLowerCase()),
+    );
+    if (reserved) {
+      throw new Error(
+        `${context.name}: tests.${reserved[0]} is reserved for the built-in ${reserved[0]} job, configure it with the \`${reserved[0].toLowerCase()}\` key of the build instead`,
+      );
+    }
+  }
+
+  const tests = enabledTests.filter(([name, test]) =>
+    runsInEnv(context, kind, name, test),
+  );
   if (tests.length === 0) {
     return [];
   }
@@ -146,6 +178,7 @@ export const createPostBuildTestJobs = async (
       ])
     : [null, null];
 
+  const postBuild = kind === "postBuildTests";
   // components built in a workspace test the workspace build output
   const from =
     context.type === "component" && context.build.type === "fromWorkspace"
@@ -162,13 +195,19 @@ export const createPostBuildTestJobs = async (
       test.artifactsReports,
       test.artifacts,
     );
+    // the label only restricts merge/pull request pipelines
+    const optInLabel = context.trigger === "mr" ? test.optInLabel : undefined;
+    // a job that may fail, or that only runs on demand, gates nothing:
+    // deploys must neither wait for it nor depend on it existing
+    const isQualityGate = !test.allowFailure && !test.optInLabel;
     return new CatladderJob({
-      name: postBuildTestJobName(name),
-      stage: POST_BUILD_TEST_STAGE,
-      envMode: "stagePerEnv",
-      provides: ["qualityGate"],
+      name: postBuild ? postBuildTestJobName(name) : testJobName(name),
+      stage: postBuild ? POST_BUILD_TEST_STAGE : "test",
+      ...(postBuild ? { envMode: "stagePerEnv" as const } : {}),
+      provides: isQualityGate ? ["qualityGate"] : [],
       needs: [],
-      requires: [buildRequirement],
+      requires: postBuild ? [buildRequirement] : undefined,
+      onlyWithMrLabel: optInLabel,
       image: test.jobImage ?? getDefaultImage(context),
       services: test.services,
       // neutral cache declarations, lowered by each backend
@@ -192,18 +231,28 @@ export const createPostBuildTestJobs = async (
       ],
       allow_failure: test.allowFailure,
       timeout: test.timeout,
-      // reports and screenshots are most needed when the tests fail
+      // post-build reports and screenshots are most needed when the
+      // tests fail
       ...(artifactsConfig
-        ? {
-            artifacts: {
-              when: "always",
-              ...artifactsConfig.artifacts,
-            },
-          }
+        ? postBuild
+          ? {
+              artifacts: {
+                when: "always",
+                ...artifactsConfig.artifacts,
+              },
+            }
+          : artifactsConfig
         : {}),
     });
   });
 };
+
+export const createPostBuildTestJobs = (
+  context: ComponentContext | WorkspaceContext,
+) => createNamedTestJobs(context, "postBuildTests");
+
+export const createTestsJobs = (context: ComponentContext | WorkspaceContext) =>
+  createNamedTestJobs(context, "tests");
 
 const jobIdOf = (jobName: string) =>
   jobName
@@ -212,19 +261,19 @@ const jobIdOf = (jobName: string) =>
     .replace(/^-+|-+$/g, "");
 
 /**
- * post-build test names are chosen by the user. Github job ids drop the
+ * named test names are chosen by the user. Github job ids drop the
  * emoji of the job name, so e.g. a post-build test named `test` would
  * clash with the `🧪 test` job.
  */
-export const assertUniquePostBuildTestNames = (
+export const assertUniqueNamedTestNames = (
   context: ComponentContext | WorkspaceContext,
-  postBuildTestJobs: CatladderJob[],
+  namedTestJobs: CatladderJob[],
   otherJobs: CatladderJob[],
 ) => {
   const seenIds = new Set(otherJobs.map((job) => jobIdOf(job.name)));
-  // also catches two post-build tests that only differ in case or
+  // also catches two named tests that only differ in case or
   // punctuation (e.g. `e2e` and `E2E`)
-  const clash = postBuildTestJobs.find((job) => {
+  const clash = namedTestJobs.find((job) => {
     const id = jobIdOf(job.name);
     const isClash = seenIds.has(id);
     seenIds.add(id);
@@ -232,7 +281,9 @@ export const assertUniquePostBuildTestNames = (
   });
   if (clash) {
     throw new Error(
-      `${context.name}: post-build test '${clash.name}' clashes with another job of the same name, please rename it in postBuildTests`,
+      clash.stage === POST_BUILD_TEST_STAGE
+        ? `${context.name}: post-build test '${clash.name}' clashes with another job of the same name, please rename it in postBuildTests`
+        : `${context.name}: test '${clash.name}' clashes with another job of the same name, please rename it in tests`,
     );
   }
 };

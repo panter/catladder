@@ -12,6 +12,7 @@ generated pipeline files.
 | `startCommand` | `string` | runtime start command |
 | `postInstall` | `string \| string[]` | runs after the package-manager install (node family) |
 | `lint` / `test` / `audit` | `false \| TestJobCustom` | customize or disable the job |
+| `tests` | `Record<string, TestConfig \| false>` | named additional jobs `🧪 <name>` in the `test` stage, in parallel to lint/test/audit; gate the deploy unless `allowFailure` / `optInLabel` |
 | `postBuildTests` | `Record<string, PostBuildTestConfig \| false>` | named tests against the build output in the `post-build` stage; block the deploy |
 | `artifactsPaths` | `string[]` | extra artifacts (`dist`, `.next` always included) |
 | `artifactsExcludePaths` | `string[]` | artifact excludes |
@@ -28,11 +29,17 @@ generated pipeline files.
 `artifactsReports`, `artifacts`, `runnerVariables`, `allowFailure`
 (`allowFailure` defaults to `true` for `audit`).
 
-`PostBuildTestConfig` (for `postBuildTests` entries): `TestJobCustom` with
+`TestConfig` / `PostBuildTestConfig` (for `tests` / `postBuildTests`
+entries, both `NamedTestJobConfig`): `TestJobCustom` with
 a required `command`, plus `services?: Services` (gitlab shape, reachable
-by alias), `vars?: Record<string,string>` and `environments?: string[]`
+by alias), `vars?: Record<string,string>`, `environments?: string[]`
 (env names the test runs in; default all non-tagged-release envs;
-unknown names fail generation). The job gets the build
+unknown names fail generation) and `optInLabel?: string` (in MR/PR
+pipelines only run when the MR/PR carries the label). With
+`allowFailure: true` or `optInLabel` the job is no quality gate (deploys
+don't wait for it). `tests` names `lint`/`test`/`audit` are reserved even when excluded by
+`environments`; disabled (`false`) entries are allowed. Label matching is
+case-sensitive on gitlab and case-insensitive on github. The job gets the build
 artifacts, the build vars and `vars` (not the deployed env's runtime
 vars), installs dependencies for node builds, and uploads `artifacts`
 also on failure.
@@ -91,5 +98,5 @@ defaulted `buildCommand: "yarn build-storybook --quiet -o ./dist"`.
 Top-level `builds: Record<string, WorkspaceBuildConfig>`. Only
 `type: "node"` is supported.
 
-- Node workspace build: `dir?`, `buildCommand?` (default `<pm> build`), `dockerDefaults?: { yarnRebuildEnabled }`, plus shared `lint?` (default `{ command: "<pm> lint" }`), `test?` (default `{ command: "<pm> test" }`), `audit?`, `postBuildTests?` (block the deploys of all its components), `runnerVariables?`, `artifactsReports?`, `jobImage?`, `jobTags?`, `cache?` (`<pm>` = `yarn`/`pnpm` per detection).
-- A component references it via `build: { from: "<name>", docker?, startCommand?, artifactsPaths?, artifactsExcludePaths?, cache?, postBuildTests? }` — the per-component overrides layer on top of the shared build.
+- Node workspace build: `dir?`, `buildCommand?` (default `<pm> build`), `dockerDefaults?: { yarnRebuildEnabled }`, plus shared `lint?` (default `{ command: "<pm> lint" }`), `test?` (default `{ command: "<pm> test" }`), `audit?`, `tests?` (extra test-stage jobs on the workspace), `postBuildTests?` (block the deploys of all its components), `runnerVariables?`, `artifactsReports?`, `jobImage?`, `jobTags?`, `cache?` (`<pm>` = `yarn`/`pnpm` per detection).
+- A component references it via `build: { from: "<name>", docker?, startCommand?, artifactsPaths?, artifactsExcludePaths?, cache?, tests?, postBuildTests? }` — the per-component overrides layer on top of the shared build.

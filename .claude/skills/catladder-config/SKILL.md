@@ -148,7 +148,11 @@ catladder has two escape hatches for things it doesn't (yet) support
 natively:
 
 - **`customJobs`** (per component) — hand-written CI job specs injected
-  into the pipeline.
+  into the pipeline. For an extra job next to lint/test (typecheck,
+  coverage report, link check, …) use the build's `tests` map instead
+  (works on workspace builds too, reuses install/cache/image, and
+  `environments` / `optInLabel` restrict it on both CI backends — see
+  the `catladder-builds` skill).
 - **transform `hooks`** (top-level `hooks`) —
   `transformFileBeforeWrite` / `transformYamlBeforeWrite` rewrite the
   generated files just before they're written to disk.

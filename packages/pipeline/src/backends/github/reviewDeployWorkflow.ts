@@ -43,16 +43,20 @@ type TriggerJobs = Map<
 >;
 
 /** quote a value for a github expression string literal */
-const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+export const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 /** combine a job's existing `if` with another condition */
-const andIf = (existing: string | undefined, condition: string) => {
+export const andIf = (existing: string | undefined, condition: string) => {
   if (!existing) {
     return `\${{ ${condition} }}`;
   }
   const unwrapped = existing.replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, "$1");
   return `\${{ (${unwrapped}) && (${condition}) }}`;
 };
+
+/** the pull request carries the label (as of the triggering event) */
+export const prHasLabelCondition = (label: string) =>
+  `contains(github.event.pull_request.labels.*.name, ${literal(label)})`;
 
 /**
  * the condition under which the review workflow deploys the review apps

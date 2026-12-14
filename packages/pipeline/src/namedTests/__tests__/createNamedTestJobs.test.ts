@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Config } from "../../types/config";
 import { getGitlabCompletePipeline } from "../..";
+import { GithubBackend } from "../../backends/github/GithubBackend";
 
 const DEPLOY = {
   type: "google-cloudrun",
@@ -194,5 +195,165 @@ describe("postBuildTests", () => {
         "postBuildTests.e2e.environments contains unknown env(s) deev",
       );
     });
+  });
+});
+
+describe("tests", () => {
+  const WORKSPACE_CONFIG = (coverage: Record<string, unknown>): Config => ({
+    ...BASE,
+    builds: {
+      ws: {
+        type: "node",
+        tests: {
+          coverage: { command: "pnpm coverage", ...coverage },
+        },
+      },
+    },
+    components: {
+      web: { dir: "web", build: { from: "ws" }, deploy: DEPLOY },
+    },
+  });
+
+  type GitlabJob = {
+    stage: string;
+    script: string[];
+    needs?: Array<{ job: string }>;
+    rules?: Array<{ if?: string; when?: string }>;
+    allow_failure?: boolean;
+  };
+
+  it("creates a test-stage job per env on workspace builds, with install", async () => {
+    const pipeline = await getGitlabCompletePipeline(WORKSPACE_CONFIG({}));
+    const job = pipeline["🔸 ws 🧪 coverage | review "] as GitlabJob;
+    expect(job.stage).toBe("test");
+    expect(job.script.join("\n")).toContain("install");
+    expect(job.script).toContain("pnpm coverage");
+    expect(pipeline["🔸 ws 🧪 coverage | dev "]).toBeDefined();
+  });
+
+  it("creates jobs on standalone component builds", async () => {
+    const names = await jobNames({
+      ...BASE,
+      components: {
+        web: {
+          dir: "web",
+          build: { type: "node", tests: { typecheck: { command: "tsc" } } },
+          deploy: DEPLOY,
+        },
+      },
+    });
+    expect(names.filter((n) => n.includes("🧪 typecheck"))).toHaveLength(2);
+  });
+
+  it("gates the deploy unless it may fail", async () => {
+    const deployNeeds = async (coverage: Record<string, unknown>) => {
+      const pipeline = await getGitlabCompletePipeline(
+        WORKSPACE_CONFIG(coverage),
+      );
+      const deploy = pipeline["🔹 web 🚀 Deploy | dev "] as GitlabJob;
+      return (deploy.needs ?? []).map((n) => n.job);
+    };
+    expect(await deployNeeds({})).toContain("🔸 ws 🧪 coverage | dev ");
+    expect(await deployNeeds({ allowFailure: true })).not.toContain(
+      "🔸 ws 🧪 coverage | dev ",
+    );
+    expect(await deployNeeds({ optInLabel: "coverage" })).not.toContain(
+      "🔸 ws 🧪 coverage | dev ",
+    );
+  });
+
+  it("gitlab: skips merge requests without the opt-in label", async () => {
+    const pipeline = await getGitlabCompletePipeline(
+      WORKSPACE_CONFIG({ optInLabel: "coverage" }),
+    );
+    const review = pipeline["🔸 ws 🧪 coverage | review "] as GitlabJob;
+    expect(review.rules?.[0]).toEqual({
+      if: "$CI_MERGE_REQUEST_ID && $CI_MERGE_REQUEST_LABELS !~ /(^|,)coverage(,|$)/",
+      when: "never",
+    });
+    expect(review.rules!.length).toBeGreaterThan(1);
+    // the main branch is not affected
+    const dev = pipeline["🔸 ws 🧪 coverage | dev "] as GitlabJob;
+    expect(JSON.stringify(dev.rules ?? [])).not.toContain("LABELS");
+  });
+
+  it("github: conditions the job on the label and tolerates its skip", async () => {
+    const workflows = await new GithubBackend().createWorkflows({
+      ...WORKSPACE_CONFIG({ optInLabel: "coverage" }),
+      pipelines: { github: true },
+    } as Config);
+    const review = workflows["catladder-review.yml"];
+    const [id, job] = Object.entries(review.jobs).find(([, j]) =>
+      j.name?.includes("🧪 coverage"),
+    )!;
+    expect(job.if).toBe(
+      "${{ contains(github.event.pull_request.labels.*.name, 'coverage') }}",
+    );
+    expect(review.jobs["catladder-ok"].steps?.[0].run).toContain(` ${id} `);
+    const main = workflows["catladder-main.yml"];
+    const mainJob = Object.values(main.jobs).find((j) =>
+      j.name?.includes("🧪 coverage"),
+    )!;
+    expect(mainJob.if).toBeUndefined();
+  });
+
+  it("rejects the names of the built-in jobs", async () => {
+    await expect(
+      jobNames({
+        ...BASE,
+        components: {
+          web: {
+            dir: "web",
+            build: { type: "node", tests: { lint: { command: "eslint" } } },
+            deploy: DEPLOY,
+          },
+        },
+      }),
+    ).rejects.toThrow(/tests.lint is reserved for the built-in lint job/);
+  });
+
+  it.each(["lint", "test", "audit"])(
+    "rejects reserved name %s even when excluded from the current env",
+    async (name) => {
+      await expect(
+        jobNames({
+          ...BASE,
+          components: {
+            web: {
+              dir: "web",
+              build: {
+                type: "node",
+                tests: { [name]: { command: "echo test", environments: [] } },
+              },
+              deploy: DEPLOY,
+            },
+          },
+        }),
+      ).rejects.toThrow(`tests.${name} is reserved`);
+    },
+  );
+
+  it("allows disabled entries with reserved names", async () => {
+    await expect(
+      jobNames({
+        ...BASE,
+        components: {
+          web: {
+            dir: "web",
+            build: {
+              type: "node",
+              tests: { lint: false, test: false, audit: false },
+            },
+            deploy: DEPLOY,
+          },
+        },
+      }),
+    ).resolves.toBeDefined();
+  });
+
+  it("rejects unknown env names", async () => {
+    await expect(
+      jobNames(WORKSPACE_CONFIG({ environments: ["deev"] })),
+    ).rejects.toThrow("tests.coverage.environments contains unknown env(s)");
   });
 });
