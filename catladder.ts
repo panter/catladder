@@ -45,14 +45,6 @@ const config: Config = {
       // npm has no staging — tagged releases publish latest directly
       env: {
         stage: false,
-        // no canary publishes (main branch, PRs): npm allows only one
-        // trusted publisher (the release workflow, see #33), so canaries
-        // had to use a personal npm token — and npm's publish-time scan
-        // flagged one of them and suspended the whole account. Only
-        // tagged releases publish, via trusted publishing. (The envs
-        // stay: the workspace build's lint/test/audit jobs hang on them.)
-        dev: { deploy: false },
-        review: { deploy: false },
       },
       build: {
         from: "base",
@@ -62,6 +54,11 @@ const config: Config = {
         // tagged releases also attach the tarball to the github
         // release, installable from there while npm is unavailable
         releaseAsset: true,
+        // main and PRs only pack their canary into a run artifact: npm
+        // allows one trusted publisher (the release workflow, see #33),
+        // so canary publishes needed a personal npm token, and npm's
+        // publish-time scan suspended that account over one of them
+        canary: "artifact",
       },
     },
     docs: {

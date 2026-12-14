@@ -127,7 +127,10 @@ dist-tag derive from the pipeline trigger:
   their own dist-tag, everything else publishes under `canary`
 
 Options (all optional): `access` (`"public"` default), `registry`
-(npmjs.org default), `distTag` (overrides the derivation).
+(npmjs.org default), `distTag` (overrides the derivation),
+`canary: "artifact"` (main/MRs only `npm pack` the canary into a job
+artifact instead of publishing it — no registry, no `NPM_TOKEN` in
+those envs).
 
 ```ts
 lib: {

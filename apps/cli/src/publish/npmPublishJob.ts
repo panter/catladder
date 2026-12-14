@@ -4,7 +4,7 @@
  * version into the package's package.json and runs `npm publish`.
  */
 import { spawn } from "child_process";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { uploadGithubReleaseAsset } from "./githubReleaseAsset";
@@ -21,6 +21,11 @@ export type NpmPublishJobOptions = {
   distTag?: string;
   /** also attach the packed tarball to the github release of the tag */
   releaseAsset?: boolean;
+  /**
+   * only pack (`npm pack`) into this directory instead of publishing
+   * (npmPackage `canary: "artifact"`); no registry, no credentials
+   */
+  packDestination?: string;
 };
 
 /**
@@ -149,7 +154,39 @@ const attachTarballToGithubRelease = async (dir: string, tag: string) => {
   }
 };
 
+/**
+ * packs the canary version into `packDestination` (kept as a job
+ * artifact by the generated job) instead of publishing it
+ */
+const npmPackJob = async (
+  options: NpmPublishJobOptions & { packDestination: string },
+) => {
+  const plan = computeNpmPublishPlan({
+    envType: options.envType,
+    ...readCiContext(options),
+  });
+  const name = await setPackageVersion(options.dir, plan.version);
+  const destination = resolve(options.packDestination);
+  await mkdir(destination, { recursive: true });
+  await runNpm("pack", options.dir, undefined, [
+    "--pack-destination",
+    destination,
+    "--workspaces=false",
+  ]);
+  const tarball = (await readdir(destination)).find((f) => f.endsWith(".tgz"));
+  if (!tarball) {
+    throw new Error("npm pack did not produce a tarball");
+  }
+  console.log(
+    `packed ${name}@${plan.version} into ${join(options.packDestination, tarball)} (job artifact, not published) 📦`,
+  );
+  console.log(`install it with: <pm> add ./${tarball}`);
+};
+
 export const npmPublishJob = async (options: NpmPublishJobOptions) => {
+  if (options.packDestination) {
+    return npmPackJob({ ...options, packDestination: options.packDestination });
+  }
   const oidc = hasOidcCredentials();
   if (!oidc && !process.env.NPM_TOKEN) {
     throw new Error(
@@ -229,6 +266,7 @@ export const parseNpmPublishArgs = (
   const envType = options["env-type"];
   const distTag = options["dist-tag"];
   const releaseAsset = options["release-asset"];
+  const packDestination = options["pack-destination"];
   if (!dir || !envType) return null;
   if (releaseAsset !== undefined && !["true", "false"].includes(releaseAsset))
     return null;
@@ -239,5 +277,6 @@ export const parseNpmPublishArgs = (
     registry,
     distTag,
     ...(releaseAsset === "true" ? { releaseAsset: true } : {}),
+    ...(packDestination ? { packDestination } : {}),
   };
 };

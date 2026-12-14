@@ -20,6 +20,7 @@ import { GITHUB_INJECTED_WORKFLOW_ENV_NAMES } from "./ciVariables";
 import {
   createArtifactDownloadSteps,
   createArtifactUploadSteps,
+  createExposedArtifactUploadSteps,
   resolveArtifactRetentionDays,
 } from "./artifactArchive";
 
@@ -367,6 +368,16 @@ export const makeGithubJob = (
       : scripts.add(id, runScript);
 
   const artifactPaths = job.artifacts?.paths ?? [];
+  // gitlab links these from the merge request; on github they become a
+  // directly uploaded artifact on the run page
+  const exposeAs = job.artifacts?.expose_as;
+  // gitlab's `artifacts.when`: steps only run on success by default
+  const artifactUploadCondition =
+    job.artifacts?.when === "always"
+      ? "always()"
+      : job.artifacts?.when === "on_failure"
+        ? "failure()"
+        : undefined;
 
   // github pages: the built site is handed to the official actions
   // instead of being uploaded as a plain artifact. `deploy-pages`
@@ -534,16 +545,24 @@ export const makeGithubJob = (
             },
           ]
         : []),
-      ...(!pagesPublishDir && artifactPaths.length > 0
+      ...(exposeAs && !pagesPublishDir && artifactPaths.length > 0
+        ? createExposedArtifactUploadSteps(
+            id,
+            exposeAs,
+            artifactPaths,
+            artifactUploadCondition,
+            resolveArtifactRetentionDays(job.artifacts, artifactRetentionDays),
+          )
+        : []),
+      // the hand-off tar for downstream jobs; an exposed artifact only
+      // needs it when another job consumes it
+      ...(!pagesPublishDir &&
+      artifactPaths.length > 0 &&
+      (!exposeAs || uploadProviderIds.has(id))
         ? createArtifactUploadSteps(
             id,
             artifactPaths,
-            // gitlab's `artifacts.when`: steps only run on success by default
-            job.artifacts?.when === "always"
-              ? "always()"
-              : job.artifacts?.when === "on_failure"
-                ? "failure()"
-                : undefined,
+            artifactUploadCondition,
             resolveArtifactRetentionDays(job.artifacts, artifactRetentionDays),
             job.artifacts?.exclude ?? [],
           )
