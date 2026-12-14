@@ -45,13 +45,14 @@ const config: Config = {
       // npm has no staging — tagged releases publish latest directly
       env: {
         stage: false,
-        // canary publishes authenticate with an npm token (npm allows
-        // only one trusted publisher, the release workflow owns it —
-        // see #33). The token can expire, and a canary is a
-        // nice-to-have: don't let a failed publish block the release
-        // (dev) or MR merges (review). Tagged releases stay strict.
-        dev: { deploy: { allowFailure: true } },
-        review: { deploy: { allowFailure: true } },
+        // no canary publishes (main branch, PRs): npm allows only one
+        // trusted publisher (the release workflow, see #33), so canaries
+        // had to use a personal npm token — and npm's publish-time scan
+        // flagged one of them and suspended the whole account. Only
+        // tagged releases publish, via trusted publishing. (The envs
+        // stay: the workspace build's lint/test/audit jobs hang on them.)
+        dev: { deploy: false },
+        review: { deploy: false },
       },
       build: {
         from: "base",

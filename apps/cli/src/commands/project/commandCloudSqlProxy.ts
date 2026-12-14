@@ -4,7 +4,6 @@ import {
   getDeployConfigType,
   isOfDeployType,
 } from "@catladder/pipeline";
-import clipboard from "clipboardy";
 import { defineCommand } from "../../core/defineCommand";
 import {
   getEnvVarsResolved,
@@ -143,24 +142,10 @@ export const commandCloudSqlProxy = defineCommand({
     const dbUrl = getDbUrl(proxyInfo, String(localPort));
     const jdbcUrl = getJdbcUrl(proxyInfo, String(localPort));
 
-    clipboard.writeSync(
-      [
-        "",
-        "## CloudSQL proxy connection .env variables",
-        dbUrl,
-        jdbcUrl,
-        "## DATABASE_URL with schema=public parameter (e. g. Prisma requires this):",
-        `# ${getDbUrl(proxyInfo, String(localPort), `?schema=public`)}`,
-        "## Env variables for libpq (e.g. psql client https://www.postgresql.org/docs/current/libpq-envars.html#LIBPQ-ENVARS)",
-        ...lipbqEnvVarDeclarations,
-        "",
-      ].join("\n"),
-    );
-
     logLines(
       ctx,
       null,
-      "Connection strings env variables DATABASE_URL and those for the 'psql' client (copied to your clipboard for .env file):",
+      "Connection strings env variables DATABASE_URL and those for the 'psql' client (for your .env file):",
       dbUrl,
       jdbcUrl,
       ...lipbqEnvVarDeclarations,
