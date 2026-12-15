@@ -137,3 +137,23 @@ Interpret "build/fix/add X" as a request to write a bead (rules above), unless t
 - [ ] Open questions → spikes; dependencies as `--blocked-by`.
 - [ ] Only requested work is person-ordered; own ideas carry `idee`; refined work has fresh human approval.
 - [ ] Nothing slung, nothing written into `plans/`, no code changed.
+
+## PR handoff status comment
+
+Immediately after creating a `handoff-pr` or `handoff-prototype` bead for a PR,
+leave one bot status comment on that PR with the created bead ID, target city/rig,
+[city dashboard](https://colab-city.angora-dojo.ts.net) and the next step. For a PR
+handoff, say that `pr-handoff` reviews against the bead once eligible/approved;
+for a prototype, say the normal implementation workflow uses it as input and
+opens its own PR. For branch-only prototypes there is no PR to comment on.
+
+Use `packs/publish-gate/assets/scripts/pr-status.py` from the shared city checkout:
+`python3 <absolute-helper-path> --repo <owner/repo> --pr <number> --actor "City handoff" --next "<next step>" --bead <created-id> --rig <city/rig>`.
+Resolve the actual shared city helper path; do not guess another project's copy.
+The helper uses `city-github.py gh` with the city bot identity, updates one marked
+comment and skips unchanged states. `--dry-run` prints without writes. If the
+helper or bot identity is unavailable in this checkout, record that the bead was
+created but its PR status comment could not be published, with the exact error;
+never substitute a personal `gh` login or create a duplicate bead. Include the
+same command with concrete values in the bead so a routed city actor can post it.
+Status publication is part of the requested handoff, not a new approval gate.
