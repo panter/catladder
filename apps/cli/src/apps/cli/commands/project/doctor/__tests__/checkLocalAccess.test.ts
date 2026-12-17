@@ -108,11 +108,11 @@ describe("checkLocalAccess", () => {
     );
   });
 
-  it("fails db access on a component without cloudSql", async () => {
+  it("skips db access on a component without cloudSql", async () => {
     const out = await run(
       config({ localAccess: { gcp: { presets: ["logs"] }, db: "readonly" } }),
     );
-    expect(out.join("\n")).toMatch(/fail:.*needs a component with `cloudSql`/);
+    expect(out.some((line) => line.startsWith("fail:"))).toBe(false);
   });
 
   it("reports a missing account", async () => {
@@ -135,7 +135,18 @@ describe("checkLocalAccess", () => {
 
   it("refuses the gitlab vault", async () => {
     const out = await run(config({ secrets: { vault: "gitlab" } } as any));
-    expect(out.join("\n")).toMatch(/fail:.*not a CI variable store/);
+    expect(out.join("\n")).toMatch(/fail:.*CI variable store/);
+  });
+
+  it("refuses the google-secret-manager vault", async () => {
+    const out = await run(
+      config({
+        secrets: { vault: { type: "google-secret-manager" } },
+      } as any),
+    );
+    expect(out.join("\n")).toMatch(
+      /fail:.*cannot use the configured vault: .*google-secret-manager/,
+    );
   });
 
   it("reports an invalid declaration instead of throwing", async () => {

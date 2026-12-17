@@ -3,13 +3,13 @@ import {
   getLocalAccessDb,
   getLocalAccessGcpCredentialsEnvVars,
   getLocalAccessGcpRoles,
-  getVaultConfig,
   isOfDeployType,
 } from "@catladder/pipeline";
 import { getProjectConfig } from "../../../../../config/getProjectConfig";
 import type { IO } from "../../../../../core/types";
 import { syncLocalAccessServiceAccount } from "../../../../../gcloud/localAccess";
 import { syncLocalAccessDb } from "../../../../../gcloud/localAccessDb";
+import { getLocalAccessVaultIncompatibility } from "../../../../../vault/localAccessCompat";
 
 /**
  * provisions the local access (`localAccess` in catladder.ts)
@@ -25,22 +25,20 @@ export const setupLocalAccess = async (
   const config = context.deploy?.config;
   if (!isOfDeployType(config, "google-cloudrun")) return;
   const projectConfig = await getProjectConfig();
-  const roles = getLocalAccessGcpRoles(projectConfig, context.env);
+  const roles = getLocalAccessGcpRoles(
+    projectConfig,
+    context.env,
+    context.name,
+  );
   // validates `credentialsEnvVar` (catenv silently skips invalid ones)
   getLocalAccessGcpCredentialsEnvVars(projectConfig, context.name);
 
   const dbDeclared = !!getLocalAccessDb(projectConfig, context.env);
-  if (dbDeclared && !config.cloudSql) {
+  const incompatible =
+    roles.length > 0 ? getLocalAccessVaultIncompatibility(projectConfig) : null;
+  if (incompatible) {
     throw new Error(
-      `localAccess (${context.env}:${context.name}): db access needs a component with \`cloudSql\``,
-    );
-  }
-
-  if (roles.length > 0 && getVaultConfig(projectConfig).type === "gitlab") {
-    // the gitlab vault stores secrets as CI variables available to every
-    // job on every branch: the key would leak to anyone who can push
-    throw new Error(
-      `localAccess (${context.env}:${context.name}) needs a vault that is not a CI variable store (e.g. bitwarden): the gitlab vault would expose the service account key to every CI job. Configure \`vault\` or remove the localAccess declaration.`,
+      `localAccess (${context.env}:${context.name}) cannot use the configured vault: ${incompatible}. Configure another \`vault\` (e.g. bitwarden) or remove the localAccess declaration.`,
     );
   }
 

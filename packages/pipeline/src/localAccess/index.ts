@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { getAllEnvs } from "../config/configruedEnvs";
 import { getEnvConfig } from "../context/getEnvConfig";
 import { getEnvType } from "../context/getEnvType";
@@ -116,7 +117,22 @@ export const getLocalAccessConfig = (
 export const LOCAL_ACCESS_DB_GCP_ROLE = "roles/cloudsql.client";
 
 /** name of the postgres role `project setup` creates for the read-only db access */
-export const LOCAL_ACCESS_DB_ROLE_NAME = "catladder_readonly";
+export const getLocalAccessDbRoleName = (context: {
+  fullConfig: Pick<Config, "customerName" | "appName">;
+  name: string;
+  env: string;
+}): string =>
+  `catladder_readonly_${createHash("sha256")
+    .update(
+      JSON.stringify([
+        context.fullConfig.customerName,
+        context.fullConfig.appName,
+        context.name,
+        context.env,
+      ]),
+    )
+    .digest("hex")
+    .slice(0, 32)}`;
 
 /** local port the generated db env file points at (the cloud sql proxy has to listen there) */
 export const LOCAL_ACCESS_DB_LOCAL_PORT = 54330;
@@ -163,12 +179,22 @@ export const getLocalAccessDb = (
 export const getLocalAccessGcpRoles = (
   config: Pick<Config, "localAccess" | "environments">,
   env: string,
+  componentName?: string,
 ): string[] => {
   const roles = new Set<string>();
   // the read-only db access reaches the instance through the proxy,
   // which needs the client role (not accepted in `roles`, see
   // getDeniedLocalAccessRoleReason)
-  if (getLocalAccessDb(config, env)) roles.add(LOCAL_ACCESS_DB_GCP_ROLE);
+  const deploy = componentName
+    ? getEnvConfig(config as Config, componentName, env).deploy
+    : undefined;
+  if (
+    getLocalAccessDb(config, env) &&
+    (!componentName ||
+      (isOfDeployType(deploy, "google-cloudrun") && deploy.cloudSql))
+  ) {
+    roles.add(LOCAL_ACCESS_DB_GCP_ROLE);
+  }
 
   const gcp = getLocalAccessConfig(config, env)?.gcp;
   if (!gcp) return [...roles].sort();
@@ -216,7 +242,7 @@ export const getLocalAccessGcpEnvs = (
       isOfDeployType(
         getEnvConfig(config, componentName, env).deploy,
         "google-cloudrun",
-      ) && getLocalAccessGcpRoles(config, env).length > 0,
+      ) && getLocalAccessGcpRoles(config, env, componentName).length > 0,
   );
 
 /**

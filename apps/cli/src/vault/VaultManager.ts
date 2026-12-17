@@ -19,6 +19,7 @@ import {
   writeSecretsCache,
 } from "./cache";
 import { GitlabVault } from "./GitlabVault";
+import { GoogleSecretManagerVault } from "./GoogleSecretManagerVault";
 import type { SecretsMode, SecretsVault, WriteSecretsOptions } from "./types";
 
 /**
@@ -74,6 +75,8 @@ export class VaultManager {
           (this.mode === "auto" || this.mode === "refresh") &&
             (this.io?.interactive ?? true),
         );
+      case "google-secret-manager":
+        return new GoogleSecretManagerVault(this.config, vaultConfig);
     }
   }
 
@@ -81,12 +84,19 @@ export class VaultManager {
    * the vault secrets, served from the local cache when it contains
    * all required names; otherwise (depending on the mode) refreshed
    * from the vault. Only the "local" env is (re-)cached.
+   *
+   * `fresh` always reads the vault (unless the mode is offline): for
+   * callers that show the values for editing, where a stale cached
+   * value written back would overwrite a newer one in the vault.
    */
   async readSecrets(
     requiredNames: string[],
     io: IO | null = this.io,
+    { fresh = false }: { fresh?: boolean } = {},
   ): Promise<Record<string, string>> {
-    const bypassCache = this.mode === "refresh" && !this.refreshed;
+    const bypassCache =
+      (fresh && this.mode !== "offline") ||
+      (this.mode === "refresh" && !this.refreshed);
     const cache = bypassCache ? null : await readSecretsCache();
     // known entries include recorded misses (null values), so declared
     // but intentionally unset secrets don't force a vault refresh

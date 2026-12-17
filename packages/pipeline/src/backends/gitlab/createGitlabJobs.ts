@@ -1,4 +1,5 @@
 import { isEmpty, isObject, merge } from "lodash-es";
+import { parseDurationToMinutes } from "../../utils/duration";
 import { getInjectVarsScript } from "../../bash/getInjectVarsScript";
 import { createJobCacheFromCacheConfigs } from "../../build/cache/createJobCache";
 import { BASE_RETRY } from "../../defaults";
@@ -19,6 +20,8 @@ import type { JobImagesPlan } from "../../customImages/jobImagesPlan";
 import type { AllCatladderJobs } from "../../pipeline/createAllJobs";
 import { getBashVariable } from "@catladder/bash";
 import { addCacheFallback } from "./cache";
+import { getGitlabLabelRegex } from "../../reviewApps";
+import { RULE_IS_MERGE_REQUEST } from "../../rules";
 
 export type GitlabJobWithContext = {
   gitlabJob: GitlabJobDef;
@@ -130,6 +133,9 @@ export const makeGitlabJob = (
     // no counterpart, and anything left in `rest` lands in the job yaml
     // verbatim ("config contains unknown keys: idtoken")
     idToken: _idToken,
+    // same for the github-only release asset grant
+    releaseAssets: _releaseAssets,
+    onlyWithMrLabel,
     ...rest
   } = job;
 
@@ -241,7 +247,7 @@ export const makeGitlabJob = (
       ).join(", ")}. Please move them to the runnerVariables key.`,
     );
   }
-  const rules = [
+  const triggerRules = [
     ...(job.rules ?? []),
     ...(baseRules
       ? baseRules.map((rule) => ({
@@ -252,6 +258,23 @@ export const makeGitlabJob = (
         ? [{ when }]
         : []),
   ];
+  const rules = onlyWithMrLabel
+    ? [
+        // first match wins: drop the job from merge request pipelines
+        // without the label, everything else falls through
+        {
+          if: `${RULE_IS_MERGE_REQUEST.if} && $CI_MERGE_REQUEST_LABELS !~ ${getGitlabLabelRegex(onlyWithMrLabel)}`,
+          when: "never" as const,
+        },
+        ...(triggerRules.length > 0
+          ? triggerRules
+          : [{ when: "on_success" as const }]),
+      ]
+    : triggerRules;
+  // fail generation on an invalid timeout (value is emitted as given)
+  if (rest.timeout !== undefined) {
+    parseDurationToMinutes(rest.timeout, name);
+  }
   const gitlabJob: GitlabJobDef = {
     retry: BASE_RETRY,
     interruptible: true,

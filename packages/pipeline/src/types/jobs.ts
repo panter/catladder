@@ -191,6 +191,29 @@ export type CatladderJobCore<S = BaseStage> = {
   idToken?: boolean;
 
   /**
+   * in merge/pull request pipelines, run the job only when the MR/PR
+   * carries this label (read when the pipeline starts). Other pipelines
+   * are not affected.
+   *
+   * gitlab: a leading `when: never` rule on `$CI_MERGE_REQUEST_LABELS`;
+   * github: a job `if` on the pull request's labels (a skip does not
+   * fail the `catladder ✅` aggregate check).
+   *
+   * Nothing may depend on such a job: it is absent or skipped without
+   * the label.
+   */
+  onlyWithMrLabel?: string;
+
+  /**
+   * the job attaches files to the repository's release of the current
+   * tag.
+   *
+   * Lowered by the github backend to `permissions: contents: write`.
+   * Ignored on gitlab.
+   */
+  releaseAssets?: boolean;
+
+  /**
    * variables to pass
    */
   variables: UnspecifiedEnvVars | undefined;
@@ -236,6 +259,13 @@ export type GitlabJobFields = {
    * whether failures are allowed
    */
   allow_failure?: boolean;
+
+  /**
+   * maximum run time as a duration with units (`"10m"`, `"1h 30m"`).
+   * gitlab: emitted as `timeout`; github: converted to `timeout-minutes`
+   * (whole minutes, rounded up, minimum 1).
+   */
+  timeout?: string;
 
   /**
    * gitlab pages publishing for this job (lowered only by the gitlab

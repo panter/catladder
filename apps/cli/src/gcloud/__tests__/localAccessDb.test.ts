@@ -1,5 +1,8 @@
 import type { ComponentContext } from "@catladder/pipeline";
-import { getSecretVarName } from "@catladder/pipeline";
+import {
+  getLocalAccessDbRoleName,
+  getSecretVarName,
+} from "@catladder/pipeline";
 import { describe, expect, it, vi } from "vitest";
 import {
   buildDropReadonlyRoleSql,
@@ -64,7 +67,11 @@ describe("buildReadonlyRoleSql", () => {
       'ALTER DEFAULT PRIVILEGES FOR ROLE "app" IN SCHEMA public GRANT SELECT ON TABLES TO "catladder_readonly"',
     );
     expect(sql).not.toMatch(/INSERT|UPDATE|DELETE|ALL PRIVILEGES/);
-    expect(sql).toContain("NOSUPERUSER NOCREATEDB NOCREATEROLE");
+    expect(sql).not.toMatch(/NOSUPERUSER|NOREPLICATION/);
+    expect(sql).toContain('GRANT "catladder_readonly" TO "app"');
+    expect(sql.split("\n").find((line) => line.includes("PASSWORD"))).toBe(
+      `ALTER ROLE "catladder_readonly" PASSWORD 'pw';`,
+    );
     expect(sql).toContain("default_transaction_read_only = on");
   });
   it("quotes identifiers and literals", () => {
@@ -106,7 +113,7 @@ describe("syncLocalAccessDb", () => {
     const [, , secrets, , options] = manager.writeSecrets.mock.calls[0];
     const stored = JSON.parse(secrets.LOCAL_ACCESS_DB_DEV_CREDENTIALS);
     expect(stored).toMatchObject({
-      user: "catladder_readonly",
+      user: getLocalAccessDbRoleName(context),
       database: "acme-shop-dev-web",
       instanceConnectionName: "p:r:i",
     });
@@ -116,7 +123,7 @@ describe("syncLocalAccessDb", () => {
 
   it("keeps the stored password and writes nothing when unchanged", async () => {
     const stored = {
-      user: "catladder_readonly",
+      user: getLocalAccessDbRoleName(context),
       password: "stored",
       database: "acme-shop-dev-web",
       instanceConnectionName: "p:r:i",

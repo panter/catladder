@@ -2,7 +2,7 @@ import type { ComponentContext } from "@catladder/pipeline";
 import {
   getLocalAccessDbSecretName,
   getSecretVarName,
-  LOCAL_ACCESS_DB_ROLE_NAME,
+  getLocalAccessDbRoleName,
 } from "@catladder/pipeline";
 import { randomBytes } from "crypto";
 import { spawn } from "child_process";
@@ -43,12 +43,14 @@ export const buildReadonlyRoleSql = (opts: {
     CREATE ROLE ${role} LOGIN;
   END IF;
 END $$;`,
-    `ALTER ROLE ${role} WITH LOGIN PASSWORD ${quoteLiteral(opts.password)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;`,
+    `GRANT ${role} TO ${quoteIdent(opts.appUser)};`,
+    `ALTER ROLE ${role} WITH LOGIN;`,
     `ALTER ROLE ${role} SET default_transaction_read_only = on;`,
     `GRANT CONNECT ON DATABASE ${quoteIdent(opts.database)} TO ${role};`,
     `GRANT USAGE ON SCHEMA public TO ${role};`,
     `GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${role};`,
     `ALTER DEFAULT PRIVILEGES FOR ROLE ${quoteIdent(opts.appUser)} IN SCHEMA public GRANT SELECT ON TABLES TO ${role};`,
+    `ALTER ROLE ${role} PASSWORD ${quoteLiteral(opts.password)};`,
   ].join("\n");
 };
 
@@ -59,9 +61,13 @@ export const buildDropReadonlyRoleSql = (opts: {
 }): string => {
   const role = quoteIdent(opts.role);
   return [
+    `DO $catladder$ BEGIN`,
+    `IF EXISTS (SELECT FROM pg_roles WHERE rolname = ${quoteLiteral(opts.role)}) THEN`,
+    `GRANT ${role} TO ${quoteIdent(opts.appUser)};`,
     `ALTER DEFAULT PRIVILEGES FOR ROLE ${quoteIdent(opts.appUser)} IN SCHEMA public REVOKE SELECT ON TABLES FROM ${role};`,
     `DROP OWNED BY ${role};`,
-    `DROP ROLE IF EXISTS ${role};`,
+    `DROP ROLE ${role};`,
+    `END IF; END $catladder$;`,
   ].join("\n");
 };
 
@@ -166,6 +172,7 @@ export const syncLocalAccessDb = async (
   declared: boolean,
   deps: LocalAccessDbDeps = defaultDeps,
 ): Promise<void> => {
+  const roleName = getLocalAccessDbRoleName(context);
   const secretName = getLocalAccessDbSecretName(context.env);
   const vaultManager = await io.getVaultManager();
   const rawName = getSecretVarName("local", context.name, secretName);
@@ -195,14 +202,12 @@ export const syncLocalAccessDb = async (
   };
 
   if (!declared) {
-    io.log(
-      `db access no longer declared, dropping ${LOCAL_ACCESS_DB_ROLE_NAME}`,
-    );
+    io.log(`db access no longer declared, dropping ${roleName}`);
     await deps.withProxy(instanceConnectionName, SETUP_PROXY_PORT, () =>
       deps.runSql(
         appEnv,
         buildDropReadonlyRoleSql({
-          role: LOCAL_ACCESS_DB_ROLE_NAME,
+          role: roleName,
           appUser: app.user,
         }),
       ),
@@ -211,14 +216,12 @@ export const syncLocalAccessDb = async (
   }
 
   const password = stored?.password ?? generateDbPassword();
-  io.log(
-    `sync read-only db role ${LOCAL_ACCESS_DB_ROLE_NAME} on ${database}...`,
-  );
+  io.log(`sync read-only db role ${roleName} on ${database}...`);
   await deps.withProxy(instanceConnectionName, SETUP_PROXY_PORT, () =>
     deps.runSql(
       appEnv,
       buildReadonlyRoleSql({
-        role: LOCAL_ACCESS_DB_ROLE_NAME,
+        role: roleName,
         password,
         database,
         appUser: app.user,
@@ -227,7 +230,7 @@ export const syncLocalAccessDb = async (
   );
 
   const credentials: LocalAccessDbCredentials = {
-    user: LOCAL_ACCESS_DB_ROLE_NAME,
+    user: roleName,
     password,
     database,
     instanceConnectionName,

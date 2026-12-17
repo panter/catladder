@@ -1,10 +1,8 @@
 import type { ComponentContext, Config } from "@catladder/pipeline";
 import {
   diffRoleBindings,
-  getLocalAccessDb,
   getLocalAccessGcpCredentialsEnvVars,
   getLocalAccessGcpRoles,
-  getVaultConfig,
   isOfDeployType,
 } from "@catladder/pipeline";
 import {
@@ -12,6 +10,7 @@ import {
   listUserManagedKeyIds,
 } from "../../../../../gcloud/localAccess";
 import { accountExists } from "../../../../../gcloud/serviceAccounts";
+import { getLocalAccessVaultIncompatibility } from "../../../../../vault/localAccessCompat";
 import { mapWithConcurrency } from "../../../../../utils/concurrency";
 import type { DoctorReport } from "./DoctorReport";
 import type { GcloudProjectInspector } from "./GcloudProjectInspector";
@@ -34,11 +33,8 @@ export const checkLocalAccess = async (
     const label = `${context.env}:${context.name}`;
     let declared: string[];
     try {
-      declared = getLocalAccessGcpRoles(config, context.env);
+      declared = getLocalAccessGcpRoles(config, context.env, context.name);
       getLocalAccessGcpCredentialsEnvVars(config, context.name);
-      if (getLocalAccessDb(config, context.env) && !deployConfig.cloudSql) {
-        throw new Error("db access needs a component with `cloudSql`");
-      }
     } catch (e) {
       return { label, invalid: e.message as string };
     }
@@ -95,9 +91,11 @@ export const checkLocalAccess = async (
       conditional,
       keyCount,
     } = result;
-    if (declared.length > 0 && getVaultConfig(config).type === "gitlab") {
+    const incompatible =
+      declared.length > 0 ? getLocalAccessVaultIncompatibility(config) : null;
+    if (incompatible) {
       report.fail(
-        `${label}: localAccess needs a vault that is not a CI variable store (the gitlab vault would expose the key to every CI job)`,
+        `${label}: localAccess cannot use the configured vault: ${incompatible}`,
       );
       continue;
     }

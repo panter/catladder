@@ -1,3 +1,4 @@
+import { getLocalAccessDbRoleName } from "..";
 import { describe, expect, it } from "vitest";
 import type { Config } from "../../types";
 import {
@@ -408,5 +409,26 @@ describe("db access", () => {
     expect(getLocalAccessDbSecretName("review")).toBe(
       "LOCAL_ACCESS_DB_REVIEW_CREDENTIALS",
     );
+  });
+});
+
+describe("getLocalAccessDbRoleName", () => {
+  const context = {
+    fullConfig: { customerName: "acme", appName: "shop" },
+    name: "web",
+    env: "dev",
+  };
+  it("isolates projects, components and envs on the same instance", () => {
+    const names = [
+      context,
+      { ...context, name: "api" },
+      { ...context, env: "stage" },
+      { ...context, fullConfig: { ...context.fullConfig, appName: "other" } },
+    ].map(getLocalAccessDbRoleName);
+    expect(new Set(names).size).toBe(4);
+    expect(getLocalAccessDbRoleName(context)).toBe(names[0]);
+    expect(
+      names.every((name) => name.length <= 63 && /^[a-z0-9_]+$/.test(name)),
+    ).toBe(true);
   });
 });
