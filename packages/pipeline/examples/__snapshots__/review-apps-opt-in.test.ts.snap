@@ -105,6 +105,7 @@ catladder-release-on-green.yml:
       runs-on: ubuntu-latest
       permissions:
         contents: write
+        actions: read
       env:
         GITHUB_TOKEN: \${{ github.token }}
       outputs:
@@ -359,6 +360,8 @@ catladder-main.yml:
           if: always()
           run: |-
             shopt -s nullglob globstar
+            excludes=$(mktemp)
+            for path in api/.env api/.next/cache/**/*; do printf '%s\\n' "$path" >> "$excludes"; done
             paths=()
             for path in api/__build_info.json api/.next api/dist; do
               if [ -e "$path" ] || [ -L "$path" ]; then paths+=("$path"); else echo "::warning::artifact path not found: $path"; fi
@@ -366,7 +369,7 @@ catladder-main.yml:
             if [ \${#paths[@]} -eq 0 ]; then
               head -c 10240 /dev/zero > catladder-artifacts-api-app-dev.tar
             else
-              tar -cf catladder-artifacts-api-app-dev.tar -- "\${paths[@]}"
+              tar -cf catladder-artifacts-api-app-dev.tar -X "$excludes" -- "\${paths[@]}"
             fi
           shell: bash
         - name: Upload artifacts
@@ -624,6 +627,8 @@ catladder-main.yml:
           if: always()
           run: |-
             shopt -s nullglob globstar
+            excludes=$(mktemp)
+            for path in web/.env web/.next/cache/**/*; do printf '%s\\n' "$path" >> "$excludes"; done
             paths=()
             for path in web/__build_info.json web/.next web/dist; do
               if [ -e "$path" ] || [ -L "$path" ]; then paths+=("$path"); else echo "::warning::artifact path not found: $path"; fi
@@ -631,7 +636,7 @@ catladder-main.yml:
             if [ \${#paths[@]} -eq 0 ]; then
               head -c 10240 /dev/zero > catladder-artifacts-web-app-dev.tar
             else
-              tar -cf catladder-artifacts-web-app-dev.tar -- "\${paths[@]}"
+              tar -cf catladder-artifacts-web-app-dev.tar -X "$excludes" -- "\${paths[@]}"
             fi
           shell: bash
         - name: Upload artifacts
@@ -770,6 +775,20 @@ catladder-deploy-review.yml:
             GH_TOKEN: \${{ github.token }}
           run: gh api "repos/$GITHUB_REPOSITORY/statuses/$CL_HEAD_SHA" -f state=pending -f context="catladder review app" -f description="deploying the review apps" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
           shell: bash
+    catladder-review-deploy-marker:
+      name: 🏷️ mark review deploy
+      runs-on: ubuntu-latest
+      permissions:
+        pull-requests: write
+      env:
+        GH_TOKEN: \${{ github.token }}
+      steps:
+        - name: mark review deploy
+          run: gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$CL_PR_NUMBER/labels" -f 'labels[]=catladder:review-deployed' > /dev/null
+          shell: bash
+      needs:
+        - catladder-review-deploy-guard
+      if: \${{ needs.catladder-review-deploy-guard.outputs.deploy == 'true' }}
     catladder-images:
       name: 🐳 catladder images
       runs-on: ubuntu-latest
@@ -831,6 +850,7 @@ catladder-deploy-review.yml:
       runs-on: ubuntu-latest
       needs:
         - catladder-review-deploy-guard
+        - catladder-review-deploy-marker
         - catladder-images
       container: &a2
         image: ghcr.io/\${{ github.repository }}/catladder/jobs-default:8599d238c526
@@ -876,6 +896,8 @@ catladder-deploy-review.yml:
           if: always()
           run: |-
             shopt -s nullglob globstar
+            excludes=$(mktemp)
+            for path in api/.env api/.next/cache/**/*; do printf '%s\\n' "$path" >> "$excludes"; done
             paths=()
             for path in api/__build_info.json api/.next api/dist; do
               if [ -e "$path" ] || [ -L "$path" ]; then paths+=("$path"); else echo "::warning::artifact path not found: $path"; fi
@@ -883,7 +905,7 @@ catladder-deploy-review.yml:
             if [ \${#paths[@]} -eq 0 ]; then
               head -c 10240 /dev/zero > catladder-artifacts-api-app-review.tar
             else
-              tar -cf catladder-artifacts-api-app-review.tar -- "\${paths[@]}"
+              tar -cf catladder-artifacts-api-app-review.tar -X "$excludes" -- "\${paths[@]}"
             fi
           shell: bash
         - &a9
@@ -901,6 +923,7 @@ catladder-deploy-review.yml:
       runs-on: ubuntu-latest
       needs:
         - catladder-review-deploy-guard
+        - catladder-review-deploy-marker
         - api-app-review
         - api-docker-review
       container: &a17
@@ -928,6 +951,7 @@ catladder-deploy-review.yml:
       runs-on: ubuntu-latest
       needs:
         - catladder-review-deploy-guard
+        - catladder-review-deploy-marker
         - api-app-review
         - catladder-images
       container: &a10
@@ -976,6 +1000,7 @@ catladder-deploy-review.yml:
       runs-on: ubuntu-latest
       needs:
         - catladder-review-deploy-guard
+        - catladder-review-deploy-marker
         - api-deploy-review
         - catladder-images
         - web-deploy-review
@@ -1024,6 +1049,7 @@ catladder-deploy-review.yml:
       runs-on: ubuntu-latest
       needs:
         - catladder-review-deploy-guard
+        - catladder-review-deploy-marker
         - catladder-images
       container: &a27
         image: ghcr.io/\${{ github.repository }}/catladder/jobs-default:8599d238c526
@@ -1068,6 +1094,8 @@ catladder-deploy-review.yml:
           if: always()
           run: |-
             shopt -s nullglob globstar
+            excludes=$(mktemp)
+            for path in web/.env web/.next/cache/**/*; do printf '%s\\n' "$path" >> "$excludes"; done
             paths=()
             for path in web/__build_info.json web/.next web/dist; do
               if [ -e "$path" ] || [ -L "$path" ]; then paths+=("$path"); else echo "::warning::artifact path not found: $path"; fi
@@ -1075,7 +1103,7 @@ catladder-deploy-review.yml:
             if [ \${#paths[@]} -eq 0 ]; then
               head -c 10240 /dev/zero > catladder-artifacts-web-app-review.tar
             else
-              tar -cf catladder-artifacts-web-app-review.tar -- "\${paths[@]}"
+              tar -cf catladder-artifacts-web-app-review.tar -X "$excludes" -- "\${paths[@]}"
             fi
           shell: bash
         - &a34
@@ -1093,6 +1121,7 @@ catladder-deploy-review.yml:
       runs-on: ubuntu-latest
       needs:
         - catladder-review-deploy-guard
+        - catladder-review-deploy-marker
         - web-app-review
         - web-docker-review
       container: &a42
@@ -1119,6 +1148,7 @@ catladder-deploy-review.yml:
       runs-on: ubuntu-latest
       needs:
         - catladder-review-deploy-guard
+        - catladder-review-deploy-marker
         - catladder-images
         - web-app-review
       container: &a35
@@ -1171,6 +1201,7 @@ catladder-deploy-review.yml:
         - api-verify-review
         - catladder-images
         - catladder-review-deploy-guard
+        - catladder-review-deploy-marker
         - web-app-review
         - web-deploy-review
         - web-docker-review
@@ -1391,6 +1422,7 @@ catladder-review.yml:
       name: api 🔨 docker | review
       runs-on: ubuntu-latest
       needs:
+        - catladder-review-deploy-marker
         - api-app-review
         - catladder-images
       container: *a10
@@ -1408,6 +1440,7 @@ catladder-review.yml:
       name: api 🚀 Deploy | review
       runs-on: ubuntu-latest
       needs:
+        - catladder-review-deploy-marker
         - api-app-review
         - api-audit-review
         - api-docker-review
@@ -1425,6 +1458,7 @@ catladder-review.yml:
       name: api 🔍 verify | review
       runs-on: ubuntu-latest
       needs:
+        - catladder-review-deploy-marker
         - api-deploy-review
         - catladder-images
         - web-deploy-review
@@ -1557,6 +1591,7 @@ catladder-review.yml:
       name: web 🔨 docker | review
       runs-on: ubuntu-latest
       needs:
+        - catladder-review-deploy-marker
         - catladder-images
         - web-app-review
       container: *a35
@@ -1574,6 +1609,7 @@ catladder-review.yml:
       name: web 🚀 Deploy | review
       runs-on: ubuntu-latest
       needs:
+        - catladder-review-deploy-marker
         - web-app-review
         - web-audit-review
         - web-docker-review
@@ -1587,6 +1623,18 @@ catladder-review.yml:
           uses: actions/checkout@v4
         - *a45
       if: \${{ contains(github.event.pull_request.labels.*.name, 'catladder:review-app') && !github.event.pull_request.draft }}
+    catladder-review-deploy-marker:
+      name: 🏷️ mark review deploy
+      runs-on: ubuntu-latest
+      if: \${{ contains(github.event.pull_request.labels.*.name, 'catladder:review-app') && !github.event.pull_request.draft }}
+      permissions:
+        pull-requests: write
+      env:
+        GH_TOKEN: \${{ github.token }}
+      steps:
+        - name: mark review deploy
+          run: gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$CL_PR_NUMBER/labels" -f 'labels[]=catladder:review-deployed' > /dev/null
+          shell: bash
     catladder-ok:
       name: catladder ✅
       runs-on: ubuntu-latest
@@ -1599,6 +1647,7 @@ catladder-review.yml:
         - api-test-review
         - api-verify-review
         - catladder-images
+        - catladder-review-deploy-marker
         - web-app-review
         - web-audit-review
         - web-deploy-review
@@ -1611,7 +1660,7 @@ catladder-review.yml:
           run: |-
             results='\${{ toJSON(needs) }}'
             echo "$results"
-            failed=$(echo "$results" | jq -r --arg skippable ' api-deploy-review api-docker-review api-verify-review web-deploy-review web-docker-review ' 'to_entries[] | .key as $job | select(.value.result == "failure" or .value.result == "cancelled" or (.value.result == "skipped" and ($skippable | contains(" " + $job + " ") | not))) | $job')
+            failed=$(echo "$results" | jq -r --arg skippable ' api-deploy-review api-docker-review api-verify-review catladder-review-deploy-marker web-deploy-review web-docker-review ' 'to_entries[] | .key as $job | select(.value.result == "failure" or .value.result == "cancelled" or (.value.result == "skipped" and ($skippable | contains(" " + $job + " ") | not))) | $job')
             if [ -n "$failed" ]; then
               echo "required jobs did not succeed: $failed"; exit 1
             fi
@@ -1623,6 +1672,7 @@ catladder-review.yml:
         - api-deploy-review
         - api-docker-review
         - api-verify-review
+        - catladder-review-deploy-marker
         - web-deploy-review
         - web-docker-review
       if: \${{ always() && (contains(github.event.pull_request.labels.*.name, 'catladder:review-app') && !github.event.pull_request.draft) }}
@@ -1785,6 +1835,8 @@ catladder-release.yml:
           if: always()
           run: |-
             shopt -s nullglob globstar
+            excludes=$(mktemp)
+            for path in api/.env api/.next/cache/**/*; do printf '%s\\n' "$path" >> "$excludes"; done
             paths=()
             for path in api/__build_info.json api/.next api/dist; do
               if [ -e "$path" ] || [ -L "$path" ]; then paths+=("$path"); else echo "::warning::artifact path not found: $path"; fi
@@ -1792,7 +1844,7 @@ catladder-release.yml:
             if [ \${#paths[@]} -eq 0 ]; then
               head -c 10240 /dev/zero > catladder-artifacts-api-app-stage.tar
             else
-              tar -cf catladder-artifacts-api-app-stage.tar -- "\${paths[@]}"
+              tar -cf catladder-artifacts-api-app-stage.tar -X "$excludes" -- "\${paths[@]}"
             fi
           shell: bash
         - name: Upload artifacts
@@ -1948,6 +2000,8 @@ catladder-release.yml:
           if: always()
           run: |-
             shopt -s nullglob globstar
+            excludes=$(mktemp)
+            for path in web/.env web/.next/cache/**/*; do printf '%s\\n' "$path" >> "$excludes"; done
             paths=()
             for path in web/__build_info.json web/.next web/dist; do
               if [ -e "$path" ] || [ -L "$path" ]; then paths+=("$path"); else echo "::warning::artifact path not found: $path"; fi
@@ -1955,7 +2009,7 @@ catladder-release.yml:
             if [ \${#paths[@]} -eq 0 ]; then
               head -c 10240 /dev/zero > catladder-artifacts-web-app-stage.tar
             else
-              tar -cf catladder-artifacts-web-app-stage.tar -- "\${paths[@]}"
+              tar -cf catladder-artifacts-web-app-stage.tar -X "$excludes" -- "\${paths[@]}"
             fi
           shell: bash
         - name: Upload artifacts
@@ -2139,7 +2193,7 @@ catladder-review-stop.yml:
                 done
               
             gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api/$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown") --quiet --delete-tags
-            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
             set +e
             gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api --quiet --delete-tags
             set -e
@@ -2147,7 +2201,8 @@ catladder-review-stop.yml:
           shell: bash
       needs:
         - catladder-wait-review-runs
-      if: \${{ github.event_name == 'workflow_dispatch' || github.event.action == 'closed' || (github.event.action == 'unlabeled' && github.event.label.name == 'catladder:review-app') }}
+        - catladder-review-stop-guard
+      if: \${{ (needs.catladder-review-stop-guard.outputs.stop == 'true') && (github.event_name == 'workflow_dispatch' || github.event.action == 'closed' || (github.event.action == 'unlabeled' && github.event.label.name == 'catladder:review-app')) }}
     web-stop-review:
       name: web 🛑 Stop ⚠️ | review
       runs-on: ubuntu-latest
@@ -2194,11 +2249,36 @@ catladder-review-stop.yml:
             gcloud auth activate-service-account --key-file=<(echo "$CL_review_web_GCLOUD_DEPLOY_credentialsKey")
             gcloud run services delete $(printf %s "pan-test-app-review-$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown")-web" | awk '{print tolower($0)}') --project=asdf --region=europe-west6
             gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web/$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown") --quiet --delete-tags
-            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
             set +e
             gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web --quiet --delete-tags
             set -e
             set -e
+          shell: bash
+      needs:
+        - catladder-wait-review-runs
+        - catladder-review-stop-guard
+      if: \${{ (needs.catladder-review-stop-guard.outputs.stop == 'true') && (github.event_name == 'workflow_dispatch' || github.event.action == 'closed' || (github.event.action == 'unlabeled' && github.event.label.name == 'catladder:review-app')) }}
+    catladder-review-stop-guard:
+      name: 🚦 review stop guard
+      runs-on: ubuntu-latest
+      permissions:
+        contents: read
+        pull-requests: read
+        statuses: read
+        actions: read
+      env:
+        GITHUB_TOKEN: \${{ github.token }}
+      outputs:
+        stop: \${{ steps.main.outputs.stop }}
+      steps:
+        - name: Checkout
+          uses: actions/checkout@v4
+          with:
+            sparse-checkout: .catladder-generated/catci
+        - name: 🚦 review stop guard
+          id: main
+          run: node .catladder-generated/catci/index.js review-app github-stop-guard
           shell: bash
       needs:
         - catladder-wait-review-runs
@@ -2319,6 +2399,8 @@ catladder-deploy.yml:
           if: always()
           run: |-
             shopt -s nullglob globstar
+            excludes=$(mktemp)
+            for path in api/.env api/.next/cache/**/*; do printf '%s\\n' "$path" >> "$excludes"; done
             paths=()
             for path in api/__build_info.json api/.next api/dist; do
               if [ -e "$path" ] || [ -L "$path" ]; then paths+=("$path"); else echo "::warning::artifact path not found: $path"; fi
@@ -2326,7 +2408,7 @@ catladder-deploy.yml:
             if [ \${#paths[@]} -eq 0 ]; then
               head -c 10240 /dev/zero > catladder-artifacts-api-app-prod.tar
             else
-              tar -cf catladder-artifacts-api-app-prod.tar -- "\${paths[@]}"
+              tar -cf catladder-artifacts-api-app-prod.tar -X "$excludes" -- "\${paths[@]}"
             fi
           shell: bash
         - name: Upload artifacts
@@ -2486,6 +2568,8 @@ catladder-deploy.yml:
           if: always()
           run: |-
             shopt -s nullglob globstar
+            excludes=$(mktemp)
+            for path in web/.env web/.next/cache/**/*; do printf '%s\\n' "$path" >> "$excludes"; done
             paths=()
             for path in web/__build_info.json web/.next web/dist; do
               if [ -e "$path" ] || [ -L "$path" ]; then paths+=("$path"); else echo "::warning::artifact path not found: $path"; fi
@@ -2493,7 +2577,7 @@ catladder-deploy.yml:
             if [ \${#paths[@]} -eq 0 ]; then
               head -c 10240 /dev/zero > catladder-artifacts-web-app-prod.tar
             else
-              tar -cf catladder-artifacts-web-app-prod.tar -- "\${paths[@]}"
+              tar -cf catladder-artifacts-web-app-prod.tar -X "$excludes" -- "\${paths[@]}"
             fi
           shell: bash
         - name: Upload artifacts
@@ -2650,7 +2734,7 @@ catladder-stop.yml:
                 done
               
             gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/api --quiet --delete-tags
-            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
             set -e
           shell: bash
       if: \${{ inputs.job == 'api-stop-dev' }}
@@ -2700,7 +2784,7 @@ catladder-stop.yml:
             gcloud auth activate-service-account --key-file=<(echo "$CL_dev_web_GCLOUD_DEPLOY_credentialsKey")
             gcloud run services delete pan-test-app-dev-web --project=asdf --region=europe-west6
             gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/web --quiet --delete-tags
-            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
             set -e
           shell: bash
       if: \${{ inputs.job == 'web-stop-dev' }}
@@ -2766,7 +2850,7 @@ catladder-stop.yml:
                 done
               
             gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/api --quiet --delete-tags
-            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
             set -e
           shell: bash
       if: \${{ inputs.job == 'api-stop-stage' }}
@@ -2832,7 +2916,7 @@ catladder-stop.yml:
                 done
               
             gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/api --quiet --delete-tags
-            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
             set -e
           shell: bash
       if: \${{ inputs.job == 'api-stop-prod' }}
@@ -2882,7 +2966,7 @@ catladder-stop.yml:
             gcloud auth activate-service-account --key-file=<(echo "$CL_stage_web_GCLOUD_DEPLOY_credentialsKey")
             gcloud run services delete pan-test-app-stage-web --project=asdf --region=europe-west6
             gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/web --quiet --delete-tags
-            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
             set -e
           shell: bash
       if: \${{ inputs.job == 'web-stop-stage' }}
@@ -2932,7 +3016,7 @@ catladder-stop.yml:
             gcloud auth activate-service-account --key-file=<(echo "$CL_prod_web_GCLOUD_DEPLOY_credentialsKey")
             gcloud run services delete pan-test-app-prod-web --project=asdf --region=europe-west6
             gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/web --quiet --delete-tags
-            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+            gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
             set -e
           shell: bash
       if: \${{ inputs.job == 'web-stop-prod' }}
@@ -3334,8 +3418,8 @@ collapseable_section_end "deploy"
 collapseable_section_start "cleanup" "Cleanup"
 set +e
 gcloud run revisions list --project=asdf --region=europe-west6 --service=pan-test-app-dev-api --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/api@$version --quiet --delete-tags; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +6 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/api@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
 set -e
 collapseable_section_end "cleanup"
 echo "url=$ROOT_URL" >> "$GITHUB_OUTPUT"
@@ -3770,8 +3854,8 @@ collapseable_section_end "deploy"
 collapseable_section_start "cleanup" "Cleanup"
 set +e
 gcloud run revisions list --project=asdf --region=europe-west6 --service=pan-test-app-dev-web --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/web@$version --quiet --delete-tags; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +6 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/web@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
 set -e
 collapseable_section_end "cleanup"
 echo "url=$ROOT_URL" >> "$GITHUB_OUTPUT"
@@ -4173,8 +4257,8 @@ collapseable_section_end "deploy"
 collapseable_section_start "cleanup" "Cleanup"
 set +e
 gcloud run revisions list --project=asdf --region=europe-west6 --service=$(printf %s "pan-test-app-review-$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown")-api" | awk '{print tolower($0)}') --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api/$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown") --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api/$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown")@$version --quiet --delete-tags; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api/$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown") --sort-by=~CREATE_TIME --format="value(version)" | tail -n +6 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api/$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown")@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
 set +e
 gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api --quiet --delete-tags
 set -e
@@ -4612,8 +4696,8 @@ collapseable_section_end "deploy"
 collapseable_section_start "cleanup" "Cleanup"
 set +e
 gcloud run revisions list --project=asdf --region=europe-west6 --service=$(printf %s "pan-test-app-review-$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown")-web" | awk '{print tolower($0)}') --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web/$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown") --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web/$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown")@$version --quiet --delete-tags; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web/$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown") --sort-by=~CREATE_TIME --format="value(version)" | tail -n +6 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web/$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown")@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
 set +e
 gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web --quiet --delete-tags
 set -e
@@ -4891,8 +4975,8 @@ collapseable_section_end "deploy"
 collapseable_section_start "cleanup" "Cleanup"
 set +e
 gcloud run revisions list --project=asdf --region=europe-west6 --service=pan-test-app-stage-api --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/api@$version --quiet --delete-tags; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +6 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/api@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
 set -e
 collapseable_section_end "cleanup"
 echo "url=$ROOT_URL" >> "$GITHUB_OUTPUT"
@@ -5234,8 +5318,8 @@ collapseable_section_end "deploy"
 collapseable_section_start "cleanup" "Cleanup"
 set +e
 gcloud run revisions list --project=asdf --region=europe-west6 --service=pan-test-app-prod-api --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | tail -n +6 | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +7 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/api@$version --quiet --delete-tags; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +11 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/api@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
 set -e
 collapseable_section_end "cleanup"
 echo "url=$ROOT_URL" >> "$GITHUB_OUTPUT"
@@ -5543,8 +5627,8 @@ collapseable_section_end "deploy"
 collapseable_section_start "cleanup" "Cleanup"
 set +e
 gcloud run revisions list --project=asdf --region=europe-west6 --service=pan-test-app-stage-web --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/web@$version --quiet --delete-tags; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +6 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/web@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
 set -e
 collapseable_section_end "cleanup"
 echo "url=$ROOT_URL" >> "$GITHUB_OUTPUT"
@@ -5785,8 +5869,8 @@ collapseable_section_end "deploy"
 collapseable_section_start "cleanup" "Cleanup"
 set +e
 gcloud run revisions list --project=asdf --region=europe-west6 --service=pan-test-app-prod-web --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | tail -n +6 | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +7 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/web@$version --quiet --delete-tags; done
-gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +11 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/web@$version --quiet --delete-tags; done
+gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
 set -e
 collapseable_section_end "cleanup"
 echo "url=$ROOT_URL" >> "$GITHUB_OUTPUT"
@@ -6491,8 +6575,8 @@ create release:
     - collapseable_section_start "cleanup" "Cleanup"
     - set +e
     - gcloud run revisions list --project=asdf --region=europe-west6 --service=pan-test-app-dev-api --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/api@$version --quiet --delete-tags; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +6 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/api@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
     - set -e
     - collapseable_section_end "cleanup"
     - echo "CL_GITLAB_ENVIRONMENT_URL=$ROOT_URL" >> "$CI_PROJECT_DIR/gitlab_environment.env"
@@ -6542,7 +6626,7 @@ create release:
     - echo "👆 this can take multiple attemps (3-5min), because google cloud run may still have a connection to the database after the cloud run service is shut down"
     - "\\n    _attempt=0\\n    until gcloud sql databases delete pan-test-app-dev-api --instance=db --project asdf\\n    do\\n      _attempt=$((_attempt+1))\\n      if [ \\"$_attempt\\" -ge 30 ]; then\\n        echo \\"giving up after 30 attempts\\"\\n        exit 1\\n      fi\\n      echo \\"Trying again.\\"\\n      sleep 10\\n    done\\n  "
     - gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/api --quiet --delete-tags
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
     - set -e
   environment:
     name: dev/api
@@ -7015,8 +7099,8 @@ create release:
     - collapseable_section_start "cleanup" "Cleanup"
     - set +e
     - gcloud run revisions list --project=asdf --region=europe-west6 --service=$(printf %s "pan-test-app-review-$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; })-api" | awk '{print tolower($0)}') --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api/$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; }) --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api/$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; })@$version --quiet --delete-tags; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api/$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; }) --sort-by=~CREATE_TIME --format="value(version)" | tail -n +6 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api/$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; })@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
     - set +e
     - gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api --quiet --delete-tags
     - set -e
@@ -7071,7 +7155,7 @@ create release:
     - echo "👆 this can take multiple attemps (3-5min), because google cloud run may still have a connection to the database after the cloud run service is shut down"
     - "\\n    _attempt=0\\n    until gcloud sql databases delete pan-test-app-review-$([ -n \\"$CI_MERGE_REQUEST_IID\\" ] && echo \\"mr$CI_MERGE_REQUEST_IID\\" || { [ -n \\"$CI_COMMIT_REF_SLUG\\" ] && echo \\"$CI_COMMIT_REF_SLUG\\" || echo \\"unknown\\"; })-api --instance=db --project asdf\\n    do\\n      _attempt=$((_attempt+1))\\n      if [ \\"$_attempt\\" -ge 30 ]; then\\n        echo \\"giving up after 30 attempts\\"\\n        exit 1\\n      fi\\n      echo \\"Trying again.\\"\\n      sleep 10\\n    done\\n  "
     - gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api/$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; }) --quiet --delete-tags
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
     - set +e
     - gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/api --quiet --delete-tags
     - set -e
@@ -7425,8 +7509,8 @@ create release:
     - collapseable_section_start "cleanup" "Cleanup"
     - set +e
     - gcloud run revisions list --project=asdf --region=europe-west6 --service=pan-test-app-stage-api --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/api@$version --quiet --delete-tags; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +6 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/api@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
     - set -e
     - collapseable_section_end "cleanup"
     - echo "CL_GITLAB_ENVIRONMENT_URL=$ROOT_URL" >> "$CI_PROJECT_DIR/gitlab_environment.env"
@@ -7469,7 +7553,7 @@ create release:
     - echo "👆 this can take multiple attemps (3-5min), because google cloud run may still have a connection to the database after the cloud run service is shut down"
     - "\\n    _attempt=0\\n    until gcloud sql databases delete pan-test-app-stage-api --instance=db --project asdf\\n    do\\n      _attempt=$((_attempt+1))\\n      if [ \\"$_attempt\\" -ge 30 ]; then\\n        echo \\"giving up after 30 attempts\\"\\n        exit 1\\n      fi\\n      echo \\"Trying again.\\"\\n      sleep 10\\n    done\\n  "
     - gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/api --quiet --delete-tags
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
     - set -e
   environment:
     name: stage/api
@@ -7816,8 +7900,8 @@ create release:
     - collapseable_section_start "cleanup" "Cleanup"
     - set +e
     - gcloud run revisions list --project=asdf --region=europe-west6 --service=pan-test-app-prod-api --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | tail -n +6 | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +7 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/api@$version --quiet --delete-tags; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +11 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/api@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
     - set -e
     - collapseable_section_end "cleanup"
     - echo "CL_GITLAB_ENVIRONMENT_URL=$ROOT_URL" >> "$CI_PROJECT_DIR/gitlab_environment.env"
@@ -7860,7 +7944,7 @@ create release:
     - echo "👆 this can take multiple attemps (3-5min), because google cloud run may still have a connection to the database after the cloud run service is shut down"
     - "\\n    _attempt=0\\n    until gcloud sql databases delete pan-test-app-prod-api --instance=db --project asdf\\n    do\\n      _attempt=$((_attempt+1))\\n      if [ \\"$_attempt\\" -ge 30 ]; then\\n        echo \\"giving up after 30 attempts\\"\\n        exit 1\\n      fi\\n      echo \\"Trying again.\\"\\n      sleep 10\\n    done\\n  "
     - gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/api --quiet --delete-tags
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/api@$version --quiet --delete-tags; done
     - set -e
   environment:
     name: prod/api
@@ -8283,8 +8367,8 @@ create release:
     - collapseable_section_start "cleanup" "Cleanup"
     - set +e
     - gcloud run revisions list --project=asdf --region=europe-west6 --service=pan-test-app-dev-web --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/web@$version --quiet --delete-tags; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +6 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/web@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
     - set -e
     - collapseable_section_end "cleanup"
     - echo "CL_GITLAB_ENVIRONMENT_URL=$ROOT_URL" >> "$CI_PROJECT_DIR/gitlab_environment.env"
@@ -8331,7 +8415,7 @@ create release:
     - gcloud auth activate-service-account --key-file=<(echo "$CL_dev_web_GCLOUD_DEPLOY_credentialsKey")
     - gcloud run services delete pan-test-app-dev-web --project=asdf --region=europe-west6
     - gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/dev/web --quiet --delete-tags
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
     - set -e
   environment:
     name: dev/web
@@ -8701,8 +8785,8 @@ create release:
     - collapseable_section_start "cleanup" "Cleanup"
     - set +e
     - gcloud run revisions list --project=asdf --region=europe-west6 --service=$(printf %s "pan-test-app-review-$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; })-web" | awk '{print tolower($0)}') --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web/$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; }) --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web/$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; })@$version --quiet --delete-tags; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web/$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; }) --sort-by=~CREATE_TIME --format="value(version)" | tail -n +6 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web/$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; })@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
     - set +e
     - gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web --quiet --delete-tags
     - set -e
@@ -8754,7 +8838,7 @@ create release:
     - gcloud auth activate-service-account --key-file=<(echo "$CL_review_web_GCLOUD_DEPLOY_credentialsKey")
     - gcloud run services delete $(printf %s "pan-test-app-review-$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; })-web" | awk '{print tolower($0)}') --project=asdf --region=europe-west6
     - gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web/$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; }) --quiet --delete-tags
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
     - set +e
     - gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/review/web --quiet --delete-tags
     - set -e
@@ -9001,8 +9085,8 @@ create release:
     - collapseable_section_start "cleanup" "Cleanup"
     - set +e
     - gcloud run revisions list --project=asdf --region=europe-west6 --service=pan-test-app-stage-web --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/web@$version --quiet --delete-tags; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +6 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/web@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
     - set -e
     - collapseable_section_end "cleanup"
     - echo "CL_GITLAB_ENVIRONMENT_URL=$ROOT_URL" >> "$CI_PROJECT_DIR/gitlab_environment.env"
@@ -9042,7 +9126,7 @@ create release:
     - gcloud auth activate-service-account --key-file=<(echo "$CL_stage_web_GCLOUD_DEPLOY_credentialsKey")
     - gcloud run services delete pan-test-app-stage-web --project=asdf --region=europe-west6
     - gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/stage/web --quiet --delete-tags
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
     - set -e
   environment:
     name: stage/web
@@ -9286,8 +9370,8 @@ create release:
     - collapseable_section_start "cleanup" "Cleanup"
     - set +e
     - gcloud run revisions list --project=asdf --region=europe-west6 --service=pan-test-app-prod-web --limit=unlimited --sort-by=metadata.creationTimestamp --format="value(name)" --filter='(status.conditions.status=False OR status.conditions.status=Unknown)' | tail -n +6 | while read -r revisionname; do gcloud run revisions delete --project=asdf --region=europe-west6 --quiet $revisionname ; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +7 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/web@$version --quiet --delete-tags; done
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +11 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/web@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
     - set -e
     - collapseable_section_end "cleanup"
     - echo "CL_GITLAB_ENVIRONMENT_URL=$ROOT_URL" >> "$CI_PROJECT_DIR/gitlab_environment.env"
@@ -9327,7 +9411,7 @@ create release:
     - gcloud auth activate-service-account --key-file=<(echo "$CL_prod_web_GCLOUD_DEPLOY_credentialsKey")
     - gcloud run services delete pan-test-app-prod-web --project=asdf --region=europe-west6
     - gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/prod/web --quiet --delete-tags
-    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +2 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
+    - gcloud artifacts docker images list europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web --sort-by=~CREATE_TIME --format="value(version)" | tail -n +4 | while read -r version; do gcloud artifacts docker images delete europe-west6-docker.pkg.dev/asdf/catladder-deploy/pan-test-app/caches/web@$version --quiet --delete-tags; done
     - set -e
   environment:
     name: prod/web

@@ -111,6 +111,15 @@ describe("project secrets-migrate", () => {
     expect(manager.writeSecrets).toHaveBeenCalledOnce();
   });
 
+  it("rejects an unsupported configured source before accessing vaults", async () => {
+    mocks.configured = { type: "google-secret-manager", project: "proj" };
+    const { promise } = await run({ to: "bitwarden" }, gitlab);
+    await expect(promise).rejects.toThrow(/--from: unknown vault/);
+    expect(createVault).not.toHaveBeenCalled();
+    expect(gitlab.readAllSecrets).not.toHaveBeenCalled();
+    expect(bitwarden.readAllSecrets).not.toHaveBeenCalled();
+  });
+
   it("rejects identical source and target before reading", async () => {
     const { promise } = await run({ from: "gitlab", to: "gitlab" }, gitlab);
     await expect(promise).rejects.toThrow(/same vault/);

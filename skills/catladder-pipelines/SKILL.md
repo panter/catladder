@@ -42,7 +42,8 @@ stop`, `↩️ catladder rollback` — when all of a kind's tasks target one
   env the name carries it (e.g. `▶️ catladder deploy prod`); otherwise
   pick the task from the workflow's dropdown. Review apps are stopped
   automatically when their pull request closes (`🛑 catladder stop
-review app`); the same workflow can be dispatched with a PR number to
+review app`) — a PR with gated review deploys that never deployed skips the stop jobs (see the
+  review-app section below); the same workflow can be dispatched with a PR number to
   tear one down while the pull request is still open (gitlab runs these as manual jobs inside the pipeline
   instead).
 
@@ -50,20 +51,43 @@ Stages: setup → test → build → post-build (`postBuildTests` against
 the build output, block the deploy) → deploy → verify (post-deploy
 checks), plus stop jobs for review-app teardown.
 
-## Superseded pipelines are cancelled
+## Superseded pipeline cancellation
 
-Pushing a new commit cancels the pipeline of the previous one, so the
-runners are not busy with results nobody will read.
+Cancellation on a new commit depends on the CI backend:
 
-| Pipeline               | On a new commit                             |
-| ---------------------- | ------------------------------------------- |
-| `mr`                   | cancelled                                   |
-| `mainBranch` (dev)     | cancelled, except a release already running |
-| `taggedRelease`        | **runs through** — never cancelled          |
-| agent runs (`trigger`) | **runs through** — never cancelled          |
+| Pipeline               | GitHub                                           | GitLab                                      |
+| ---------------------- | ------------------------------------------------ | ------------------------------------------- |
+| `mr`                   | cancelled                                        | cancelled                                   |
+| `mainBranch` (dev)     | runs concurrently by default; configurable below | cancelled, except a release already running |
+| `taggedRelease`        | **runs through**                                 | **runs through**                            |
+| agent runs (`trigger`) | **runs through**                                 | **runs through**                            |
 
 - **GitHub**: the generated MR workflow sets `concurrency` with
-  `cancel-in-progress: true`.
+  `cancel-in-progress: true`. Main has no concurrency block by default.
+  Set `pipelines.github.concurrency.main` to opt in:
+
+  ```ts
+  pipelines: {
+    github: {
+      concurrency: {
+        main: { group: "catladder-main", cancelInProgress: false },
+      },
+    },
+  },
+  ```
+
+  When `main` is set, `group` defaults to `catladder-main` and
+  `cancelInProgress` defaults to `false`. This serializes main runs in
+  the group; GitHub can replace an older pending run with a newer one
+  (a release queued for the replaced run moves on to the newer one).
+  Set `cancelInProgress: true` to also cancel the running main pipeline
+  on a new push. Cloud Run jobs and service updates already started
+  still finish; the next run deploys the newer state. Cancellation can
+  also cancel an in-flight auto release job in the main workflow, so
+  queueing (`false`) is the safe choice with automatic releases.
+  The option affects only the GitHub main workflow; review, release,
+  stop, branch-trigger workflows and GitLab output are unchanged.
+
 - **GitLab**: generated `workflow:auto_cancel:on_new_commit:
 interruptible`, with per-rule `none` for tags and agent runs. Every
   job carries an explicit `interruptible`, jobs that must finish
@@ -127,7 +151,18 @@ through the `▶️ catladder deploy review` workflow
   switching it off stops the review apps (`🛑 catladder stop review
 app`), and so does closing the PR — the stop first waits for a
   review run of the PR that may still be deploying (on close it
-  cancels it), so a late deploy can't outlive the teardown;
+  cancels it), so a late deploy can't outlive the teardown. Closing a
+  PR that never attempted a review deploy skips the stop jobs (and
+  the image jobs that only serve them): a guard job decides from the
+  `catladder:review-deployed` marker label, which the deploy sets
+  before it creates any resource. Don't remove that label by hand —
+  the PR could skip teardown on close. If the guard can't
+  tell, it fails open and stops anyway; PRs deployed before the
+  marker existed (a `catladder review app` status or a
+  `catladder-deploy-review.yml` run) are still stopped; a manual `workflow_dispatch` stop
+  always runs. Marker and stop-guard jobs are emitted only for gated review
+  deploys (where `catladder-deploy-review.yml` exists); ungated projects
+  keep their existing unconditional stop behavior;
 - on request, any time (agents included):
   `gh workflow run catladder-deploy-review.yml --ref <pr-branch> -f pr=<number>`
   — explicit requests always deploy, but need the PR open and its CI
@@ -266,6 +301,14 @@ cleaned up. Re-running a single job after its upstream artifacts
 expired fails at "Download artifacts"; re-run the whole workflow
 instead. GitLab output is unchanged.
 
+## Runners (GitHub)
+
+All generated GitHub jobs run on `ubuntu-latest` unless
+`pipelines.github.runner` picks another runner — per job, per
+environment, or a third-party provider (Blacksmith, Celesto) to cut the
+Actions bill. Runners see every secret a job uses; see the
+`catladder-github-runners` skill before switching.
+
 ## Caching
 
 Cache configuration is generated per build type. **yarn** node builds
@@ -306,6 +349,8 @@ Useful CLI commands (see the `catladder-cli` skill for invocation):
 - `catladder-deploys` — deploy jobs, environments and review apps
 - `catladder-releases` — the `taggedRelease` flow and security-audit gate
 - `catladder-secrets` — env vars and secret management
+- `catladder-github-runners` — the machines GitHub jobs run on
+  (`pipelines.github.runner`), Actions costs, Blacksmith / Celesto
 - `catladder-cli` — non-interactive CLI usage and command reference
 - `catladder-migrate-ci-backend` — moving between GitLab CI and GitHub
   Actions (running both in parallel, then cutting over)

@@ -1,7 +1,10 @@
 import type { Config, SecretsVaultConfig } from "@catladder/pipeline";
 import { getVaultConfig } from "@catladder/pipeline";
 
-export type VaultType = Exclude<SecretsVaultConfig, string>["type"];
+export type VaultType = Extract<
+  Exclude<SecretsVaultConfig, string>["type"],
+  "gitlab" | "bitwarden"
+>;
 
 export type VaultOptions = {
   /** bitwarden collection holding the secret notes */

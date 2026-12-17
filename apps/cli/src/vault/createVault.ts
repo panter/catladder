@@ -1,5 +1,6 @@
 import type { Config, SecretsVaultConfig } from "@catladder/pipeline";
 import { BitwardenVault } from "./BitwardenVault";
+import { GoogleSecretManagerVault } from "./GoogleSecretManagerVault";
 import { GitlabVault } from "./GitlabVault";
 import type { SecretsVault } from "./types";
 
@@ -18,6 +19,8 @@ export const createVault = (
   canPrompt: boolean,
 ): SecretsVault => {
   switch (vaultConfig.type) {
+    case "google-secret-manager":
+      return new GoogleSecretManagerVault(config, vaultConfig);
     case "gitlab":
       return new GitlabVault();
     case "bitwarden":

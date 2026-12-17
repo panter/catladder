@@ -80,6 +80,104 @@ components would end up with the same service name, or when
 customerName/appName/env plus the project number already leave no room
 for it.
 
+## Runtime service account
+
+By default, Cloud Run services and jobs run as the project's **default
+compute service account** (`<projectNumber>-compute@developer.gserviceaccount.com`),
+which usually has `roles/editor` on the whole project — far more than an
+app needs. `catladder project doctor` warns about this.
+
+Set `runtimeServiceAccount` to run the services, jobs (including
+`preDeploy`/`postDeploy` jobs) and worker pools of a component as a
+least-privilege account instead:
+
+```ts
+deploy: {
+  type: "google-cloudrun",
+  projectId: "your-google-cloud-project",
+  region: "europe-west6",
+  cloudSql: { /* ... */ },
+  runtimeServiceAccount: {
+    // project-level roles
+    roles: ["roles/aiplatform.user"],
+    // roles on individual buckets
+    bucketRoles: {
+      "my-media-bucket": ["roles/storage.objectUser"],
+    },
+  },
+}
+```
+
+With the object form (or `runtimeServiceAccount: true`), catladder
+manages the account: `catladder project setup` creates
+`cl-r-<customer>-<app>-<env>-<component>` (shortened with a hash to fit
+gcloud's 30 character limit, like the `cl-d-…` deploy account) and
+binds
+
+- `roles/cloudsql.client` when the component has `cloudSql`,
+- `roles/storage.objectUser` (`roles/storage.objectViewer` for
+  `readonly` volumes) on every bucket mounted as a cloud storage volume,
+- and the configured `roles` and `bucketRoles`.
+
+Rerun `catladder project setup` after changing the roles. Setup only
+adds bindings — remove roles you no longer need in the console. The
+deploy account can deploy as the runtime account through its
+project-wide `roles/iam.serviceAccountUser`.
+
+To use an account you manage yourself, pass its email:
+
+```ts
+runtimeServiceAccount: "my-app@your-google-cloud-project.iam.gserviceaccount.com",
+```
+
+(if it lives in another project, grant the `cl-d-…` deploy account
+`roles/iam.serviceAccountUser` on it.)
+
+A single service, job or worker pool can run as another account with
+its own `runtimeServiceAccount: "<email>"`. As with every deploy option,
+`env.<env>.deploy.runtimeServiceAccount` overrides it per environment.
+
+Notes:
+
+- Removing `runtimeServiceAccount` again does not switch an existing
+  service back: gcloud keeps the account of the previous revision.
+- Cloud Scheduler still authenticates its calls (scheduled `execute`
+  jobs and http calls) as the default compute account. If you strip
+  `roles/editor` from it, give it `roles/run.invoker` so it can still
+  call services and run jobs.
+
+## Revision and image retention
+
+After each deploy, catladder keeps the newest `imagesToKeep` images for the
+environment and component in Artifact Registry and removes older images.
+`imagesToKeep` defaults to `revisionsToKeep + 5`: 5 images outside production
+and 10 in production with the default revision settings.
+
+`revisionsToKeep` controls how many inactive Cloud Run revisions remain for
+rollback (default: 5 in production, 0 elsewhere). Image retention is separate:
+the extra images provide room for concurrent pipelines that have pushed an
+image but have not deployed it yet. Choose a larger retention count if more
+pipelines can overlap; a finite count cannot protect an unlimited backlog.
+
+```ts
+deploy: {
+  type: "google-cloudrun",
+  projectId: "your-google-cloud-project",
+  region: "europe-west6",
+  revisionsToKeep: 5,
+  imagesToKeep: 10,
+}
+```
+
+`imagesToKeep` must be a finite positive integer. Its effective value is at
+least `revisionsToKeep + 1`, even when a smaller value is configured. The shared
+build cache keeps its newest 3 images independently of this option.
+
+Different review apps use separate image paths, but pipelines for the same
+merge/pull request can overlap, so the same retention applies to review apps.
+Stopping an environment still removes all its deployment images; legacy review
+image cleanup is unchanged.
+
 ## Cloud SQL support
 
 1. Create a CloudSQL instance in the same project `your-google-cloud-project` (if you need support for cross-project apps, please raise an issue, as this would need an additional service account).  
@@ -662,6 +760,16 @@ export const config = {
 - Requires a vault that is not a CI variable store (e.g. Bitwarden). With
   the GitLab vault, `project setup` refuses to provision it, because the
   key would become a CI variable visible to every job on every branch.
+
+Reading logs: `catladder logs <env>:<component>` prints the logs of the
+service, or of a job with `--job <name>` (optionally one `--execution <id>`).
+Further options: `--since 1h`, `--severity ERROR`, `--limit 200`, `--json`,
+and `--review-slug pr112` for review envs. The default window is one hour;
+entries are printed oldest first. `--json` writes only a JSON array to stdout.
+It uses the local access key
+through a temporary gcloud config, so your own `gcloud` login and
+`~/.config/gcloud` are not touched. It needs the `logs` preset, a
+provisioned key (`project setup`) and `catenv` having written it.
 
 What happens:
 

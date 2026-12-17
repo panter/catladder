@@ -102,7 +102,7 @@ export const commandSecretsMigrate = defineCommand({
     const configuredVault = getVaultConfig(config);
 
     const sourceConfig = resolveVaultConfig(
-      fromType ? parseVaultType(fromType, "from") : configuredVault.type,
+      parseVaultType(fromType || configuredVault.type, "from"),
       { collection: (await ctx.get("fromCollection")) || undefined },
       config,
     );

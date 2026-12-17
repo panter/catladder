@@ -58,5 +58,5 @@ export default config;
 export const information = {
   title: "Post-build tests",
   description:
-    "Runs an e2e suite with a postgres service and an a11y check in the post-build stage, against the build artifacts. The deploy waits for both; the a11y check is allowed to fail and disabled for dev. Reports are uploaded also when the tests fail.",
+    "Runs an e2e suite with a postgres service and an a11y check in the post-build stage, against the build artifacts. The deploy waits for the e2e suite; the a11y check is allowed to fail, so it gates nothing, and is disabled for dev. Reports are uploaded also when the tests fail.",
 };
