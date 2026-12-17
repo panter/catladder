@@ -1,5 +1,5 @@
 import type { BuildConfig } from "../build/types";
-import type { DeployConfig } from "../deploy/types";
+import type { DeployConfig, Gcloudregion } from "../deploy/types";
 
 import type { CatladderJobSpec } from "./jobs";
 import type { ComponentContext, PackageManagerType } from "./context";
@@ -665,6 +665,17 @@ export type SecretsVaultConfig =
        * @default "catladder"
        */
       prefix?: string;
+      /**
+       * GCP regions new secrets are stored in (user-managed replication),
+       * e.g. `["europe-west6"]`; several regions keep a copy in each.
+       * Defaults to the regions of the google-cloudrun deploys, so
+       * secrets live where the app runs; without any, new secrets use
+       * automatic (global) replication. Needed when an organization
+       * policy restricts resource locations
+       * (`constraints/gcp.resourceLocations`). Only applies when a secret
+       * is created; existing secrets keep their replication.
+       */
+      regions?: Gcloudregion[];
     };
 
 export type SecretsConfig = {

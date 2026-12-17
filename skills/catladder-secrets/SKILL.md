@@ -92,12 +92,18 @@ automatically mirror to the enabled CI backends — which vault is
 configured makes no difference to the commands.
 
 Vault types (`secrets.vault`): `"gitlab"` (default), `{ type: "bitwarden",
-collection }`, `{ type: "google-secret-manager", project?, prefix? }`.
+collection }`, `{ type: "google-secret-manager", project?, prefix?, regions? }`.
 The latter keeps one Secret Manager secret per value
 (`<prefix>-<customer>-<app>-<env>-<component>-<KEY>`, labeled
 `catladder-env/component/app`) and shells out to `gcloud` (run
 `gcloud auth login`). `project` defaults to the single Cloud Run
-`projectId`, otherwise it is required. Reading needs
+`projectId`, otherwise it is required. `regions` (e.g.
+`["europe-west6"]`, same `Gcloudregion` values as the Cloud Run deploy
+`region`) stores new secrets only in those regions (user-managed
+replication). It defaults to the regions of the Cloud Run deploys; with
+none, secrets use automatic (global) replication, which an org policy on
+`constraints/gcp.resourceLocations` refuses (FAILED_PRECONDITION). It
+only applies to newly created secrets. Reading needs
 `roles/secretmanager.secretAccessor`, writing `roles/secretmanager.admin`;
 scope IAM conditions by secret name prefix, not labels. Every write adds a
 version; old versions are kept and never destroyed (`backup: false`

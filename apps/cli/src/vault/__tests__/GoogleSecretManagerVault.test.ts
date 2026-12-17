@@ -1,16 +1,26 @@
 import type { Config } from "@catladder/pipeline";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IO } from "../../core/types";
+import type * as GcloudModule from "../gcloud";
+import { toGcloudError } from "../gcloud";
 import {
   GoogleSecretManagerVault,
   resolveGsmProject,
+  resolveGsmRegions,
 } from "../GoogleSecretManagerVault";
 
 const { runGcloud, runGcloudJson } = vi.hoisted(() => ({
   runGcloud: vi.fn(),
   runGcloudJson: vi.fn(),
 }));
-vi.mock("../gcloud", () => ({ runGcloud, runGcloudJson }));
+vi.mock("../gcloud", async (importOriginal) => ({
+  ...(await importOriginal<typeof GcloudModule>()),
+  runGcloud,
+  runGcloudJson,
+}));
+
+/** what runGcloud rejects with for the given gcloud stderr */
+const gcloudFails = (stderr: string) => toGcloudError("secrets x y", stderr);
 
 const io = { log: vi.fn() } as unknown as IO;
 const config = {
@@ -19,8 +29,8 @@ const config = {
   components: {},
 } as unknown as Config;
 
-const cloudRun = (projectId: string) => ({
-  deploy: { type: "google-cloudrun", projectId },
+const cloudRun = (projectId: string, region = "europe-west6") => ({
+  deploy: { type: "google-cloudrun", projectId, region },
 });
 const configWithProjects = (...ids: string[]): Config =>
   ({
@@ -30,6 +40,17 @@ const configWithProjects = (...ids: string[]): Config =>
       ids.map((id, i) => [
         `c${i}`,
         { build: { type: "node" }, ...cloudRun(id) },
+      ]),
+    ),
+  }) as unknown as Config;
+const configWithRegions = (...regions: string[]): Config =>
+  ({
+    customerName: "pan",
+    appName: "app",
+    components: Object.fromEntries(
+      regions.map((region, i) => [
+        `c${i}`,
+        { build: { type: "node" }, ...cloudRun("p", region) },
       ]),
     ),
   }) as unknown as Config;
@@ -58,6 +79,51 @@ describe("project resolution", () => {
     expect(() => resolveGsmProject(configWithProjects("a", "b"), {})).toThrow(
       /several GCP projects/,
     );
+  });
+});
+
+describe("regions", () => {
+  it("prefers the explicit regions (deduplicated)", () => {
+    expect(
+      resolveGsmRegions(configWithRegions("europe-west3"), {
+        regions: ["europe-west6", "europe-west6", "europe-west1"],
+      }),
+    ).toEqual(["europe-west6", "europe-west1"]);
+  });
+
+  it("defaults to the regions of the cloudrun deploys", () => {
+    expect(
+      resolveGsmRegions(
+        configWithRegions("europe-west6", "europe-west3", "europe-west6"),
+        {},
+      ),
+    ).toEqual(["europe-west3", "europe-west6"]);
+  });
+
+  it("falls back to automatic replication without cloudrun deploys", () => {
+    expect(resolveGsmRegions(config, {})).toBeUndefined();
+  });
+
+  it.each([[[]], [["Europe West6"]], ["europe-west6"]])(
+    "rejects invalid regions %j",
+    (regions) => {
+      expect(
+        () =>
+          new GoogleSecretManagerVault(config, {
+            project: "p",
+            regions: regions as never,
+          }),
+      ).toThrow(/regions/);
+    },
+  );
+
+  it("does not change the vault id (cache identity)", () => {
+    expect(
+      new GoogleSecretManagerVault(config, {
+        project: "p",
+        regions: ["europe-west6"],
+      }).id,
+    ).toBe("gsm:p:catladder");
   });
 });
 
@@ -104,7 +170,11 @@ describe("readAllSecrets", () => {
         labels: { "catladder-env": "dev", "catladder-component": "www" },
       },
     ]);
-    runGcloud.mockRejectedValue(new Error("FAILED_PRECONDITION: disabled"));
+    runGcloud.mockRejectedValue(
+      gcloudFails(
+        "ERROR: (gcloud.secrets.versions.access) FAILED_PRECONDITION: disabled",
+      ),
+    );
     expect(await vault().readAllSecrets(io)).toEqual({});
   });
 
@@ -130,7 +200,9 @@ describe("readAllSecrets", () => {
   });
 
   it("surfaces auth failures", async () => {
-    runGcloudJson.mockRejectedValue(new Error("run `gcloud auth login`"));
+    runGcloudJson.mockRejectedValue(
+      gcloudFails("Please run: gcloud auth login"),
+    );
     await expect(vault().readAllSecrets(io)).rejects.toThrow(/auth login/);
   });
 });
@@ -138,7 +210,10 @@ describe("readAllSecrets", () => {
 describe("writeSecrets", () => {
   it("creates missing secrets with labels and adds a version via stdin", async () => {
     runGcloud.mockImplementation(async (args: string[]) => {
-      if (args[1] === "describe") throw new Error("NOT_FOUND: not found");
+      if (args[1] === "describe")
+        throw gcloudFails(
+          "ERROR: (gcloud.secrets.describe) NOT_FOUND: not found",
+        );
       return "";
     });
     await vault().writeSecrets(io, "dev", "www", { A: "v", B: { x: 1 } });
@@ -152,6 +227,73 @@ describe("writeSecrets", () => {
     expect(adds.map((c) => c[1])).toEqual(["v", '{"x":1}']);
     for (const [args] of adds) expect(args).toContain("--data-file=-");
     expect(calls.some((c) => c[0].includes("destroy"))).toBe(false);
+    // default: automatic (global) replication
+    expect(create).toContain("--replication-policy=automatic");
+    expect(create.some((a: string) => a.startsWith("--locations"))).toBe(false);
+  });
+
+  it("creates secrets with user-managed replication in the configured regions", async () => {
+    runGcloud.mockImplementation(async (args: string[]) => {
+      if (args[1] === "describe")
+        throw gcloudFails(
+          "ERROR: (gcloud.secrets.describe) NOT_FOUND: not found",
+        );
+      return "";
+    });
+    await new GoogleSecretManagerVault(config, {
+      project: "proj",
+      regions: ["europe-west6", "europe-west3"],
+    }).writeSecrets(io, "dev", "www", { A: "v" });
+
+    const create = runGcloud.mock.calls.find((c) => c[0][1] === "create")![0];
+    expect(create).toContain("--replication-policy=user-managed");
+    expect(create).toContain("--locations=europe-west6,europe-west3");
+    expect(create).not.toContain("--replication-policy=automatic");
+  });
+
+  it("does not treat a denied describe as a missing secret", async () => {
+    runGcloud.mockRejectedValue(
+      gcloudFails(
+        "ERROR: (gcloud.secrets.describe) PERMISSION_DENIED: Permission 'secretmanager.secrets.get' denied (or it may not exist)",
+      ),
+    );
+    await expect(
+      vault().writeSecrets(io, "dev", "www", { A: "v" }),
+    ).rejects.toThrow(/lacks a permission/);
+    expect(runGcloud.mock.calls.some((c) => c[0][1] === "create")).toBe(false);
+  });
+
+  it("defaults to the cloudrun deploy region", async () => {
+    runGcloud.mockImplementation(async (args: string[]) => {
+      if (args[1] === "describe")
+        throw gcloudFails(
+          "ERROR: (gcloud.secrets.describe) NOT_FOUND: not found",
+        );
+      return "";
+    });
+    await new GoogleSecretManagerVault(configWithRegions("europe-west6"), {
+      project: "proj",
+    }).writeSecrets(io, "dev", "c0", { A: "v" });
+    const create = runGcloud.mock.calls.find((c) => c[0][1] === "create")![0];
+    expect(create).toContain("--replication-policy=user-managed");
+    expect(create).toContain("--locations=europe-west6");
+  });
+
+  it("surfaces an org location policy with the regions hint", async () => {
+    runGcloud.mockImplementation(async (args: string[]) => {
+      if (args[1] === "describe")
+        throw gcloudFails(
+          "ERROR: (gcloud.secrets.describe) NOT_FOUND: not found",
+        );
+      throw gcloudFails(
+        "ERROR: (gcloud.secrets.create) FAILED_PRECONDITION: Constraint constraints/gcp.resourceLocations violated for [orgpolicy:projects/1] attempting to create a secret in [global]",
+      );
+    });
+    const err = await vault()
+      .writeSecrets(io, "dev", "www", { A: "v" })
+      .catch((e) => e);
+    expect(err.message).toMatch(/secrets\.vault\.regions/);
+    expect(err.message).toMatch(/constraints\/gcp\.resourceLocations/);
   });
 
   it("does not recreate existing secrets", async () => {
@@ -197,7 +339,9 @@ describe("writeSecrets", () => {
   });
 
   it("surfaces auth failures", async () => {
-    runGcloud.mockRejectedValue(new Error("gcloud auth login"));
+    runGcloud.mockRejectedValue(
+      gcloudFails("Reauthentication failed. cannot prompt"),
+    );
     await expect(
       vault().writeSecrets(io, "dev", "www", { A: "v" }),
     ).rejects.toThrow(/auth login/);

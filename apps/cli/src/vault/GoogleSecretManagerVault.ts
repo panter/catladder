@@ -1,4 +1,4 @@
-import type { Config } from "@catladder/pipeline";
+import type { Config, Gcloudregion } from "@catladder/pipeline";
 import {
   getAllEnvsInAllComponents,
   getEnvConfig,
@@ -6,7 +6,7 @@ import {
   isOfDeployType,
 } from "@catladder/pipeline";
 import type { IO } from "../core/types";
-import { runGcloud, runGcloudJson } from "./gcloud";
+import { GcloudError, runGcloud, runGcloudJson } from "./gcloud";
 import type { SecretsVault, WriteSecretsOptions } from "./types";
 
 const DEFAULT_PREFIX = "catladder";
@@ -18,6 +18,24 @@ export type GsmVaultConfig = {
   type: "google-secret-manager";
   project?: string;
   prefix?: string;
+  regions?: Gcloudregion[];
+};
+
+/** the google-cloudrun deploys of all components and envs */
+const getCloudRunDeploys = (config: Config) => {
+  const deploys = [];
+  for (const componentName of Object.keys(config.components)) {
+    for (const env of getAllEnvsInAllComponents(config)) {
+      let deploy;
+      try {
+        deploy = getEnvConfig(config, componentName, env).deploy;
+      } catch {
+        continue;
+      }
+      if (isOfDeployType(deploy, "google-cloudrun")) deploys.push(deploy);
+    }
+  }
+  return deploys;
 };
 
 /**
@@ -30,26 +48,50 @@ export const resolveGsmProject = (
 ): string => {
   if (vaultConfig.project) return vaultConfig.project;
 
-  const projectIds = new Set<string>();
-  for (const componentName of Object.keys(config.components)) {
-    for (const env of getAllEnvsInAllComponents(config)) {
-      let deploy;
-      try {
-        deploy = getEnvConfig(config, componentName, env).deploy;
-      } catch {
-        continue;
-      }
-      if (isOfDeployType(deploy, "google-cloudrun") && deploy.projectId) {
-        projectIds.add(deploy.projectId);
-      }
-    }
-  }
+  const projectIds = new Set(
+    getCloudRunDeploys(config)
+      .map((deploy) => deploy.projectId)
+      .filter(Boolean),
+  );
   if (projectIds.size === 1) return [...projectIds][0];
   throw new Error(
     projectIds.size === 0
       ? "google-secret-manager vault: no google-cloudrun deploy to derive the GCP project from — set secrets.vault.project"
       : `google-secret-manager vault: the google-cloudrun deploys use several GCP projects (${[...projectIds].join(", ")}) — set secrets.vault.project`,
   );
+};
+
+/**
+ * the regions new secrets are stored in: the explicit `regions`,
+ * otherwise the regions of the google-cloudrun deploys (secrets live
+ * where the app runs). `undefined` means automatic (global) replication,
+ * when there is no cloudrun deploy to derive them from.
+ */
+export const resolveGsmRegions = (
+  config: Config,
+  vaultConfig: { regions?: string[] },
+): string[] | undefined => {
+  if (vaultConfig.regions !== undefined) {
+    const { regions } = vaultConfig;
+    if (
+      !Array.isArray(regions) ||
+      regions.length === 0 ||
+      regions.some((r) => typeof r !== "string" || !/^[a-z0-9-]+$/.test(r))
+    ) {
+      throw new Error(
+        `google-secret-manager vault: \`regions\` must be a non-empty list of GCP regions, e.g. ["europe-west6"]`,
+      );
+    }
+    return [...new Set(regions)];
+  }
+  const deployRegions = [
+    ...new Set(
+      getCloudRunDeploys(config)
+        .map((deploy) => deploy.region)
+        .filter(Boolean),
+    ),
+  ].sort();
+  return deployRegions.length > 0 ? deployRegions : undefined;
 };
 
 /** GCP label rules: lowercase, [a-z0-9_-], at most 63 chars */
@@ -66,6 +108,8 @@ export class GoogleSecretManagerVault implements SecretsVault {
 
   private readonly project: string;
   private readonly prefix: string;
+  /** regions of new secrets; undefined = automatic replication */
+  readonly regions?: string[];
 
   constructor(
     private readonly config: Config,
@@ -73,6 +117,9 @@ export class GoogleSecretManagerVault implements SecretsVault {
   ) {
     this.project = resolveGsmProject(config, vaultConfig);
     this.prefix = vaultConfig.prefix ?? DEFAULT_PREFIX;
+    this.regions = resolveGsmRegions(config, vaultConfig);
+    // regions only affect where new secrets are created, not where they
+    // are read from, so they are not part of the cache identity
     this.id = `gsm:${this.project}:${this.prefix}`;
   }
 
@@ -141,9 +188,11 @@ export class GoogleSecretManagerVault implements SecretsVault {
             `--project=${this.project}`,
           ]);
       } catch (e) {
+        // disabled/destroyed latest version (FAILED_PRECONDITION) or a
+        // secret deleted between list and access (NOT_FOUND)
         if (
-          e instanceof Error &&
-          /FAILED_PRECONDITION|NOT_FOUND/.test(e.message)
+          e instanceof GcloudError &&
+          (e.code === "FAILED_PRECONDITION" || e.code === "NOT_FOUND")
         ) {
           io?.log(`⚠️ secret ${id} has no enabled version, skipping`);
           continue;
@@ -187,7 +236,7 @@ export class GoogleSecretManagerVault implements SecretsVault {
           "create",
           id,
           `--project=${this.project}`,
-          "--replication-policy=automatic",
+          ...this.replicationArgs(),
           `--labels=${[
             ["catladder-env", env],
             ["catladder-component", componentName],
@@ -211,12 +260,25 @@ export class GoogleSecretManagerVault implements SecretsVault {
     }
   }
 
+  /**
+   * replication of newly created secrets: user-managed in the vault's
+   * regions, otherwise automatic (global)
+   */
+  private replicationArgs(): string[] {
+    return this.regions
+      ? [
+          "--replication-policy=user-managed",
+          `--locations=${this.regions.join(",")}`,
+        ]
+      : ["--replication-policy=automatic"];
+  }
+
   private async exists(id: string): Promise<boolean> {
     try {
       await runGcloud(["secrets", "describe", id, `--project=${this.project}`]);
       return true;
     } catch (e) {
-      if (e instanceof Error && /NOT_FOUND|not found/i.test(e.message)) {
+      if (e instanceof GcloudError && e.code === "NOT_FOUND") {
         return false;
       }
       throw e;
