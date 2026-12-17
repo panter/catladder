@@ -106,6 +106,62 @@ describe("collectSecretsWrites", () => {
   });
 });
 
+describe("collectSecretsWrites with the loaded document", () => {
+  const original = {
+    web: {
+      dev: { API_KEY: "a", SMTP_PASSWORD: { user: "u", pass: "p" } },
+      prod: { API_KEY: "c", SMTP_PASSWORD: FILL_ME },
+    },
+    worker: { dev: { QUEUE_TOKEN: 42 } },
+  };
+
+  it("writes only edited values", () => {
+    const { writes, skipped, unchanged } = collectSecretsWrites(
+      {
+        web: {
+          dev: { API_KEY: "a", SMTP_PASSWORD: { pass: "p", user: "u" } },
+          prod: { API_KEY: "rotated", SMTP_PASSWORD: "now set" },
+        },
+        worker: { dev: { QUEUE_TOKEN: 42 } },
+      },
+      scoped,
+      { original },
+    );
+    expect(writes).toEqual([
+      {
+        env: "prod",
+        componentName: "web",
+        secrets: { API_KEY: "rotated", SMTP_PASSWORD: "now set" },
+      },
+    ]);
+    expect(skipped).toEqual([]);
+    expect(unchanged).toEqual([
+      "dev:web API_KEY",
+      "dev:web SMTP_PASSWORD",
+      "dev:worker QUEUE_TOKEN",
+    ]);
+  });
+
+  it("writes nothing when nothing was edited", () => {
+    const { writes, skipped } = collectSecretsWrites(original, scoped, {
+      original,
+    });
+    expect(writes).toEqual([]);
+    expect(skipped).toEqual(["prod:web SMTP_PASSWORD"]);
+  });
+
+  it("treats a changed type as a change", () => {
+    const { writes } = collectSecretsWrites(
+      { worker: { dev: { QUEUE_TOKEN: "42" } } },
+      scoped,
+      { original },
+    );
+    expect(writes).toEqual([
+      { env: "dev", componentName: "worker", secrets: { QUEUE_TOKEN: "42" } },
+    ]);
+  });
+});
+
 describe("parseKeysInput", () => {
   it("splits and trims comma-separated keys", () => {
     expect(parseKeysInput("API_KEY, SMTP_PASSWORD ,")).toEqual([

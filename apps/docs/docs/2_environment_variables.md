@@ -143,6 +143,8 @@ yarn catladder project config-secrets
 This will open up your editor with all environment variables in the YAML format.  
 Save this file, close it, and catladder will update the secrets.
 
+The editor always shows the current values from the vault (never the local cache), and only the values you changed are written back. Values you left untouched stay as they are in the vault, even if someone else changed them while your editor was open.
+
 ```sh
 upserting all variables, please wait...
 

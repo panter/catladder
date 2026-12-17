@@ -85,7 +85,9 @@ afterwards; never commit it.
 
 Humans may instead use the interactive editor flow
 (`project config-secrets`, opens `$EDITOR`); as an agent, use the
-commands above.
+commands above. `config-secrets` always loads the current values from
+the vault (bypassing the local cache) and writes back only the values
+that were changed in the editor.
 
 All of these write to the secrets vault (the source of truth) and
 automatically mirror to the enabled CI backends — which vault is
