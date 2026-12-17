@@ -27,7 +27,11 @@ const parseJsonValue = (value: string): unknown => {
 
 /**
  * builds the document for the given scope with the current values from
- * the vault; unset secrets appear as the FILL_ME placeholder
+ * the vault; unset secrets appear as the FILL_ME placeholder.
+ *
+ * Always reads the vault itself, never the local cache: the document is
+ * edited and written back, and a stale cached value would overwrite a
+ * newer one someone else stored meanwhile.
  */
 export const buildSecretsDocument = async (
   io: IO,
@@ -36,7 +40,9 @@ export const buildSecretsDocument = async (
   const names = scoped.flatMap(({ env, componentName, keys }) =>
     keys.map((key) => getSecretVarName(env, componentName, key)),
   );
-  const values = await (await io.getVaultManager()).readSecrets(names, io);
+  const values = await (
+    await io.getVaultManager()
+  ).readSecrets(names, io, { fresh: true });
 
   const document: SecretsDocument = {};
   for (const { env, componentName, keys } of scoped) {
@@ -111,19 +117,40 @@ export const checkSecretsDocument = (
   return problems;
 };
 
+/** JSON with sorted object keys, so equal values compare equal */
+const stableStringify = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v as Record<string, unknown>).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        )
+      : v,
+  );
+
 /**
  * turns a (validated) document into writes. FILL_ME placeholders and
  * empty (null) values are skipped, so an untouched placeholder can
  * never end up as a live secret value.
+ *
+ * With `original` (the document as loaded from the vault), values that
+ * were not changed are left out: only edits are written, so a save
+ * never overwrites a value someone else changed meanwhile unless it was
+ * edited here too, and a vault that versions every write (google secret
+ * manager) does not get a new version for every untouched secret.
  */
 export const collectSecretsWrites = (
   document: SecretsDocument,
   scoped: ScopedSecretKeys,
-): { writes: SecretsWrite[]; skipped: string[] } => {
+  { original }: { original?: SecretsDocument } = {},
+): { writes: SecretsWrite[]; skipped: string[]; unchanged: string[] } => {
   const writes: SecretsWrite[] = [];
   const skipped: string[] = [];
+  const unchanged: string[] = [];
   for (const { env, componentName, keys } of scoped) {
     const provided = document?.[componentName]?.[env] ?? {};
+    const loaded = original?.[componentName]?.[env];
     const secrets: Record<string, unknown> = {};
     for (const key of keys) {
       if (!(key in provided)) {
@@ -134,11 +161,19 @@ export const collectSecretsWrites = (
         skipped.push(`${env}:${componentName} ${key}`);
         continue;
       }
+      if (
+        loaded &&
+        key in loaded &&
+        stableStringify(loaded[key]) === stableStringify(value)
+      ) {
+        unchanged.push(`${env}:${componentName} ${key}`);
+        continue;
+      }
       secrets[key] = value;
     }
     if (Object.keys(secrets).length > 0) {
       writes.push({ env, componentName, secrets });
     }
   }
-  return { writes, skipped };
+  return { writes, skipped, unchanged };
 };
