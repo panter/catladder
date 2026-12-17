@@ -58,6 +58,9 @@ const config: Config = {
       },
       deploy: {
         type: "npmPackage",
+        // tagged releases also attach the tarball to the github
+        // release, installable from there while npm is unavailable
+        releaseAsset: true,
       },
     },
     docs: {
@@ -81,6 +84,9 @@ const config: Config = {
       },
     },
   },
+  // write the shipped skills for Claude Code (.claude/skills) and Codex
+  // (.agents/skills): agents of both kinds work in this repo
+  agentSkills: { targets: ["claude-code", "agents"] },
 };
 
 export default config;

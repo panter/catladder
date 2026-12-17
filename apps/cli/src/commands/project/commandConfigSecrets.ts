@@ -48,7 +48,8 @@ export const commandConfigSecrets = defineCommand({
     const scope = await resolveSecretsScope(envComponent);
     const scoped = await getScopedSecretKeys(scope, keys);
 
-    let document = await buildSecretsDocument(ctx, scoped);
+    const loaded = await buildSecretsDocument(ctx, scoped);
+    let document = loaded;
     let hasErrors = true;
     while (hasErrors) {
       document = await editAsFile(
@@ -79,12 +80,29 @@ export const commandConfigSecrets = defineCommand({
       }
     }
 
-    const { writes, skipped } = collectSecretsWrites(document, scoped);
+    // only what was edited is written: untouched values stay as they are
+    // in the vault, even if someone changed them while the editor was open
+    const { writes, skipped } = collectSecretsWrites(document, scoped, {
+      original: loaded,
+    });
     if (skipped.length > 0) {
       ctx.log("");
       ctx.log("⏭️ these secrets are still unset and will not be written:");
       skipped.forEach((entry) => ctx.log(`  - ${entry}`));
     }
+    if (writes.length === 0) {
+      ctx.log("");
+      ctx.log("nothing changed, nothing written 😺");
+      ctx.log("");
+      return;
+    }
+    ctx.log("");
+    ctx.log("✏️ changed secrets:");
+    writes.forEach(({ env, componentName, secrets }) =>
+      Object.keys(secrets).forEach((key) =>
+        ctx.log(`  - ${env}:${componentName} ${key}`),
+      ),
+    );
     await writeSecretsAndMirror(ctx, writes);
     ctx.log("done! 😻");
     ctx.log("");

@@ -104,15 +104,26 @@ Key concepts:
     affects both). The object form separates the axes:
     `inherit: { config: "dev" }` inherits config only,
     `inherit: { config: "dev", secrets: "dev" }` both.
-- **Review apps**: top-level `reviewApps: { deploy, label, skipLabel,
-  drafts }` decides whether merge/pull requests deploy their review
+- **Review apps**: top-level `reviewApps: { deploy, label, skipLabel, drafts }`
+  decides whether merge/pull requests deploy their review
   apps — every MR/PR (default), opt-in or opt-out by label, or on
   request; and what drafts run. See the `catladder-pipelines` skill.
 - **Pipelines**: `pipelines: { gitlab: true, github: true }` selects
   which CI systems get generated files. Options objects instead of
   `true` allow per-pipeline settings (e.g. `runnerVariables`,
   `gitRemote`, and `repository` — GitHub only, for lowercasing GHCR
-  image paths; see the `catladder-pipelines` skill).
+  image paths; and `artifactRetentionDays` — GitHub only, retention
+  of uploaded artifacts; and `concurrency.main: { group?, cancelInProgress? }`
+  — GitHub only, opt-in main workflow concurrency (defaults when set:
+  group `catladder-main`, cancellation `false`). Main has no concurrency
+  block by default. Queueing (`false`) is the safe choice with automatic
+  releases; `true` can cancel an in-flight auto release. See the
+  `catladder-pipelines` skill for the example and deployment caveat;
+  and `runner` — GitHub only, the `runs-on` of the generated jobs:
+  github's `ubuntu-latest` by default, or a cheaper provider like
+  Blacksmith or Celesto, per job and per environment. See the
+  `catladder-github-runners` skill — choosing a provider is a
+  data-protection decision).
 - **Package manager**: yarn and pnpm are supported and autodetected
   (from the `packageManager` field in package.json or the lockfile;
   yarn is the fallback). `packageManager: "pnpm" | "yarn"` at the top
@@ -135,7 +146,11 @@ catladder has two escape hatches for things it doesn't (yet) support
 natively:
 
 - **`customJobs`** (per component) — hand-written CI job specs injected
-  into the pipeline.
+  into the pipeline. For an extra job next to lint/test (typecheck,
+  coverage report, link check, …) use the build's `tests` map instead
+  (works on workspace builds too, reuses install/cache/image, and
+  `environments` / `optInLabel` restrict it on both CI backends — see
+  the `catladder-builds` skill).
 - **transform `hooks`** (top-level `hooks`) —
   `transformFileBeforeWrite` / `transformYamlBeforeWrite` rewrite the
   generated files just before they're written to disk.
@@ -165,6 +180,8 @@ escape hatches to shrink over time, not accumulate.
 - `catladder-secrets` — env vars and secret management
 - `catladder-releases` — releasing (semantic-release / changesets)
 - `catladder-pipelines` — how the generated pipelines work, debugging CI
+- `catladder-github-runners` — which machines GitHub jobs run on
+  (`pipelines.github.runner`, Blacksmith / Celesto, Actions costs)
 - `catladder-cli` — non-interactive CLI usage and command reference
 - `catladder-migrate-ci-backend` — moving a project between GitLab CI
   and GitHub Actions

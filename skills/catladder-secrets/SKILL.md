@@ -27,7 +27,10 @@ components: {
 ```
 
 Predefined per component/env: `ROOT_URL`, `HOSTNAME`, `PORT` (plus
-deploy-type specific ones). All vars are available at build time and at
+deploy-type specific ones — e.g. `google-cloudrun` injects
+`GOOGLE_CLOUD_PROJECT` into every env, including `local`). A
+`vars.public` entry with the same name overrides any predefined var.
+All vars are available at build time and at
 runtime. After changing declarations, regenerate with `yarn catenv` and
 commit.
 
@@ -80,11 +83,26 @@ afterwards; never commit it.
 
 Humans may instead use the interactive editor flow
 (`project config-secrets`, opens `$EDITOR`); as an agent, use the
-commands above.
+commands above. `config-secrets` always loads the current values from
+the vault (bypassing the local cache) and writes back only the values
+that were changed in the editor.
 
 All of these write to the secrets vault (the source of truth) and
 automatically mirror to the enabled CI backends — which vault is
 configured makes no difference to the commands.
+
+Vault types (`secrets.vault`): `"gitlab"` (default), `{ type: "bitwarden",
+collection }`, `{ type: "google-secret-manager", project?, prefix? }`.
+The latter keeps one Secret Manager secret per value
+(`<prefix>-<customer>-<app>-<env>-<component>-<KEY>`, labeled
+`catladder-env/component/app`) and shells out to `gcloud` (run
+`gcloud auth login`). `project` defaults to the single Cloud Run
+`projectId`, otherwise it is required. Reading needs
+`roles/secretmanager.secretAccessor`, writing `roles/secretmanager.admin`;
+scope IAM conditions by secret name prefix, not labels. Every write adds a
+version; old versions are kept and never destroyed (`backup: false`
+changes nothing). `project setup` enables the API, `project doctor`
+checks it; `localAccess` is refused with this vault.
 
 ## Runtime-only secrets (`scopes`)
 
@@ -147,8 +165,18 @@ env). Sync them with:
 yarn catladder project secrets-sync-github
 ```
 
-Run this after adding/changing secrets when a github pipeline is
-enabled.
+When a GitHub pipeline is enabled, `secrets-set`, `secrets-push` and
+`config-secrets` mirror to GitHub automatically. A separate
+`secrets-sync-github` is not needed after these commands.
+
+Run the full sync only in these cases:
+
+- Initial full sync when a GitHub pipeline is first enabled (see
+  `catladder-migrate-ci-backend` step 4).
+- After a write command warned that the github cli (gh) is not
+  authenticated or no github repository was found. Authenticate `gh`
+  or fix the repository remote first, then run the sync.
+- A deliberate full resync, for example after switching `secrets.vault`.
 
 ## Local development
 
@@ -175,8 +203,23 @@ must be `roles/{logging,monitoring,errorreporting}.viewer` (never `roles/viewer`
 cloud run revisions carry secrets as plain env vars), unless
 `allowAnyRole: true` (also needed for custom roles); write/admin roles are always rejected. Needs a
 non-CI vault (e.g. bitwarden) — `project setup` refuses with the gitlab
-vault. After a key rotation on another machine, run
+and the google-secret-manager vault. After a key rotation on another machine, run
 `catenv --vault-mode refresh`.
+
+To read Cloud Run logs with that key use
+`catladder logs <env>:<component> [--job <name>] [--execution <id>] [--since 1h] [--severity ERROR] [--limit 200] [--review-slug pr112] [--json]`
+(e.g. the cause of a failed job execution: `catladder logs dev:web --job migrate --execution r8hjv`).
+It runs `gcloud logging read` as the local access service account with a
+throwaway `CLOUDSDK_CONFIG`; `~/.config/gcloud` and ADC are never read or
+written. Entries are oldest first, with a default window of `--since 1h`.
+Log output goes to stdout; `--json` prints only a JSON array. It
+fails with a pointer to `project setup` / `catenv` when the declaration
+or the key file is missing. Review envs need `--review-slug`.
+
+Read-only IAM does not guarantee secret-free output. Application logs may
+contain secrets. Whether Cloud Run Admin Activity audit logs expose plain env
+values, and whether `monitoring.viewer` masks notification-channel secrets, is
+not verified. Do not describe the `logs` preset as verified secret-free access.
 
 The `vertex` preset grants `roles/aiplatform.user` (to call Vertex AI
 models, e.g. local evals). It is **not** read-only: it can use and bill
@@ -195,6 +238,8 @@ in a root `.env`: scripts run from the repo root must load that file
 - `catladder-builds` — build-time vars (`jobVars`) and build config
 - `catladder-deploys` — runtime deploy config
 - `catladder-pipelines` — how the generated pipelines work
+- `catladder-github-runners` — third-party GitHub runners see every
+  secret of the jobs they run; keep sensitive envs on trusted runners
 - `catladder-cli` — non-interactive CLI usage and command reference
 - `catladder-migrate-ci-backend` — moving between CI backends (the vault
   is what blocks decommissioning the old one)

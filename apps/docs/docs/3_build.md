@@ -70,6 +70,44 @@ caching and variables around them.
 See the [build reference](./4_agents/skills/catladder-builds/references/build-types.md)
 for the full set of options.
 
+## Additional test jobs (`tests`)
+
+`lint`, `test` and `audit` are fixed slots. Declare further jobs in the `test` stage — in parallel to them, against the sources — as named `tests` in the build config, e.g. a typecheck, or a **non-gating coverage report next to the gating test** in a turbo monorepo (where the coverage run can't use the turbo cache and would otherwise make every merge request wait):
+
+```ts
+builds: {
+  base: {
+    type: "node",
+    test: { command: "pnpm test" }, // the gate, fast thanks to the turbo cache
+    tests: {
+      coverage: {
+        command: [
+          "COVERAGE=true pnpm exec turbo run test --only --force --continue",
+          "node scripts/coverage-summary.mjs",
+        ],
+        allowFailure: true,
+        artifacts: { paths: ["coverage-summary.md"], when: "always" },
+        environments: ["dev", "review"], // main branch + merge requests ...
+        optInLabel: "coverage", // ... but merge requests only with this label
+      },
+      typecheck: { command: "pnpm typecheck" },
+    },
+  },
+},
+```
+
+- each entry becomes its own job `🧪 <name>` and gets what the built-in test job gets: for node builds the node version, the dependency install and the node cache; the default job image (custom builds: their `jobImage`); the build vars of the component; `runnerVariables`. `command` runs in the build directory
+- works on [workspace builds](#workspace-builds) (`builds.<name>.tests`) and on component builds of any type
+- options: `command` (string or list, required), `jobImage`, `services`, `vars`, `runnerVariables`, `timeout`, `artifacts`, `artifactsReports`, `allowFailure`, `environments`, `optInLabel` — the same as for [post-build tests](#post-build-tests); `false` disables an entry
+- it is a **quality gate** like lint and test (the deploy waits for it) — unless it may fail (`allowFailure: true`) or only runs on demand (`optInLabel`): then deploys don't wait for it, so a long coverage run doesn't delay the dev deploy
+- `environments` limits it to some envs: `["dev"]` main branch only, `["review"]` merge/pull requests only. Unknown env names fail the generation
+- Label matching is case-sensitive on gitlab and case-insensitive on github.
+- `optInLabel`: in merge/pull request pipelines the job only runs when the MR/PR carries the label (gitlab: a `when: never` rule on `$CI_MERGE_REQUEST_LABELS`; github: a job `if` on the pull request labels, and its skip doesn't fail the `catladder ✅` check). Other pipelines are not affected. The label is read when the pipeline starts: after adding it, push again (gitlab: or "Run pipeline" on the merge request) — a re-run of a github workflow still sees the old labels
+- not in tagged-release pipelines (like lint and test)
+- the names `lint`, `test` and `audit` are reserved for the built-in jobs even when excluded by `environments`; disabled (`false`) entries are allowed
+
+Prefer `tests` over `customJobs` for such jobs: `customJobs` are raw job specs without the install, cache and image defaults, and their gitlab-shaped `rules` don't work on github.
+
 ## Post-build tests
 
 Lint and test jobs run in parallel with the build, against the sources. Some tests need the **built app** instead, for example an e2e suite against the production build (`next build` + `next start`) with a database. Declare them as `postBuildTests` in the build config:
@@ -111,11 +149,12 @@ Each entry becomes its own job (`🔬 e2e`) in the `post-build` stage between bu
 - it gets the **build artifacts** of the build job (e.g. `.next`, `dist` and your `artifactsPaths`) and, for node builds, installs the dependencies (from the cache) before running `command` in the build directory
 - builds without build artifacts (`rails`, or `buildCommand: false`) run the post-build tests after the build without artifacts
 - `command` starts the app itself if it needs one, e.g. with playwright's [`webServer`](https://playwright.dev/docs/test-webserver) option running `next start`
-- it is a **quality gate**: the deploy of the env waits for it, so a failing post-build test blocks the deploy. On github, it is part of the `catladder ✅` check of pull requests; on gitlab, it fails the merge request pipeline. Set `allowFailure: true` for checks that should only report
+- it is a **quality gate**: the deploy of the env waits for it, so a failing post-build test blocks the deploy. On github, it is part of the `catladder ✅` check of pull requests; on gitlab, it fails the merge request pipeline. Set `allowFailure: true` for checks that should only report: a test that may fail is no quality gate, so the deploy doesn't wait for it
 - `services` (gitlab shape) are reachable by their alias as hostname. On github, `command` and `entrypoint` of a service are not supported
 - the job gets the build vars of the component (like the build and test jobs) plus `vars`, but **not** the runtime vars and secrets of the deployed env: post-build tests run before the deploy, also for merge requests, and should use their own services
 - `artifacts` (paths relative to the repository root) are uploaded also when the tests fail, so reports and screenshots are available for failed runs
-- post-build tests run in merge request and main branch pipelines, not in tagged releases (like lint and test). Disable a single test in an env with `env: { dev: { build: { postBuildTests: { e2e: false } } } }`
+- post-build tests run in merge request and main branch pipelines, not in tagged releases (like lint and test). Limit a test to some envs with `environments`, e.g. run the full e2e suite only on the main branch and not on every merge request push: `e2e: { command: "yarn e2e", environments: ["dev"] }`. This works for component and workspace builds; unknown env names fail the generation. Components can also disable a single test in an env with `env: { dev: { build: { postBuildTests: { e2e: false } } } }`
+- run a test in merge requests only on demand with `optInLabel` (see [additional test jobs](#additional-test-jobs-tests))
 
 All options of `test` (`jobImage`, `runnerVariables`, `artifacts`, `artifactsReports`, `allowFailure`) work for post-build tests too.
 
@@ -283,6 +322,88 @@ The `job-images/` prefix keeps them apart from your deployable component images 
 - **Image deleted from registry**: consumer jobs will fail (the image can't be pulled). Re-run the pipeline after touching the Dockerfile to trigger a rebuild.
 - **Config-only changes**: `buildArgs` / `hashExtraPaths` changes alter the image tag without touching the image directory — the build job also watches `catladder.ts`, so it still runs
 - **Tagged releases**: GitLab's `rules:changes` may always evaluate to true for tags. The build job handles this gracefully by checking the registry first and skipping the build if the image already exists.
+
+## Artifact retention (GitHub)
+
+On GitHub, jobs hand their build output to later jobs as workflow artifacts. Catladder uploads these hand-off artifacts with a short retention of **3 days**, instead of the repository default (often 90 days), so they don't pile up in your storage quota. Report and project-configured artifacts keep the repository default.
+
+Override it with `pipelines.github.artifactRetentionDays` (integer from 1 to 90):
+
+```ts
+const config = {
+  pipelines: { github: { artifactRetentionDays: 7 } },
+  // ...
+};
+```
+
+When set, the value applies to **all** artifact uploads, not only the build hand-offs. An invalid value fails at generation time.
+
+- It only affects uploads from newly generated workflows. Existing artifacts are not cleaned up or changed; deleting them is a decision per repository.
+- Re-running a single job (or "Re-run failed jobs") after its inputs expired fails at the "Download artifacts" step. Re-run the whole workflow instead.
+- GitLab output is unchanged (its build artifacts expire after 1 day).
+
+## Main workflow concurrency (GitHub)
+
+By default, the generated GitHub main workflow has no concurrency block, so successive pushes can run concurrently. Opt in with `pipelines.github.concurrency.main`:
+
+```ts
+const config = {
+  pipelines: {
+    github: {
+      concurrency: {
+        main: { group: "catladder-main", cancelInProgress: false },
+      },
+    },
+  },
+  // ...
+};
+```
+
+When `main` is set (including `main: {}`), `group` defaults to `catladder-main` and `cancelInProgress` defaults to `false`. Runs in the group execute one at a time; GitHub can replace an older pending run with a newer one, so this does not guarantee every push runs.
+
+Set `cancelInProgress: true` to cancel the running main pipeline when a new push arrives. Cloud Run jobs and service updates already started still finish; the next run deploys the newer state. **This can also cancel an in-flight auto release job in the main workflow. Queueing (`false`) is the safe choice for projects with automatic releases.**
+
+This option affects only the GitHub main workflow. Review, release, stop and branch-trigger workflows keep their existing concurrency behavior, and GitLab output is unchanged.
+
+## Runners (GitHub)
+
+Every generated GitHub job runs on github's hosted `ubuntu-latest` by default. `pipelines.github.runner` changes the `runs-on` of the generated jobs — to a larger github runner, a self-hosted label, or a third-party runner provider that is much cheaper per minute:
+
+```ts
+const config = {
+  pipelines: {
+    github: {
+      runner: {
+        // build, test, lint, docker, deploy, … of all components
+        default: { provider: "celesto", size: "memory" },
+        // per job (name without emoji), optionally "<component>/<job>"
+        jobs: { test: { provider: "celesto", size: "large" } },
+        // per environment, wins over jobs and default
+        environments: { prod: "ubuntu-latest" },
+        // catladder's housekeeping jobs (image check, ✅ checks, triggers)
+        light: { provider: "celesto", size: "standard" },
+        // the release jobs (create release, release on green)
+        release: "ubuntu-latest",
+      },
+    },
+  },
+  // ...
+};
+```
+
+A plain value is the shorthand for `default`: `runner: { provider: "blacksmith" }` or `runner: "my-self-hosted-label"`.
+
+| value                               | `runs-on`                                                            |
+| ----------------------------------- | -------------------------------------------------------------------- |
+| string                              | as is                                                                |
+| `{ provider: "blacksmith", vcpu? }` | `blacksmith-<vcpu>vcpu-ubuntu-2404` (2 default, 4, 8, 16, 32)        |
+| `{ provider: "celesto", size? }`    | `celesto-<size>` (micro, small, standard, memory default, large, xl) |
+
+`light` defaults to the provider's small size (blacksmith 2 vCPU, celesto `standard`), or to `default` when that is a literal label. `release` defaults to `light`. GitHub bills every job as at least one minute, so many short housekeeping jobs add up; a provider's smallest size for `light` (celesto `micro`) avoids that at the cost of the provider's pickup time.
+
+**Runners see every secret of the jobs they run.** GitHub delivers secrets and env vars decrypted to the runner machine, so choosing a provider is a data-protection decision (region, subprocessors, the customer's DPA). Keep the environments whose secrets matter on github's runners with `environments`, and set `release` (the release jobs push with the release deploy key) to `ubuntu-latest` as well. The provider's GitHub App must be installed on the repository. The `catladder-github-runners` agent skill has the full setup, cost estimation and checklist.
+
+GitLab output is unchanged.
 
 ## Workspace Builds
 

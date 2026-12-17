@@ -6,7 +6,8 @@
  * pushes — the pushed tag triggers the taggedRelease pipeline.
  */
 import { existsSync } from "fs";
-import { readFile, readdir, rm, writeFile } from "fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "fs/promises";
+import { tmpdir } from "os";
 import { join } from "path";
 import type { Changeset } from "./changesets";
 import {
@@ -66,6 +67,25 @@ const ensureGitIdentity = async () => {
       ? "41898282+github-actions[bot]@users.noreply.github.com"
       : "catladder-release@panter.ch",
   );
+};
+
+/**
+ * commits with the message read from a file (`git commit -F`), never
+ * as an argument: the message carries the whole changelog of the
+ * release, and linux caps a single argv string at MAX_ARG_STRLEN
+ * (128 KiB) — a release with a few hundred changesets failed with
+ * `spawn E2BIG` before the commit (macOS has no per-argument cap, so it
+ * never reproduced locally).
+ */
+export const commitWithMessageFile = async (message: string) => {
+  const dir = await mkdtemp(join(tmpdir(), "release-commit-"));
+  try {
+    const file = join(dir, "COMMIT_MSG");
+    await writeFile(file, message);
+    await git("commit", "-F", file);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 };
 
 const requireEnv = (name: string): string => {
@@ -243,7 +263,7 @@ export const changesetsReleaseJob = async () => {
   // rules).
   const onGithub = process.env.GITHUB_ACTIONS === "true";
   const subject = `chore(release): ${version}${onGithub ? " [skip ci]" : ""}`;
-  await git("commit", "-m", `${subject}\n\n${entries}`);
+  await commitWithMessageFile(`${subject}\n\n${entries}`);
   await git("tag", tag);
   await pushCommitAndTag(tag);
   console.log(`released ${tag}`);

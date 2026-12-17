@@ -21,6 +21,9 @@ import {
   getServiceNameForEnvContext,
 } from "./utils/getServiceName";
 
+export { getServiceName } from "./utils/getServiceName";
+export { getCloudRunJobsWithNames } from "./createJobs/cloudRunJobs";
+
 export const GCLOUD_DEPLOY_CREDENTIALS_KEY = "GCLOUD_DEPLOY_credentialsKey";
 
 const getCloudSqlVariables = ({
@@ -149,8 +152,17 @@ export const GCLOUD_RUN_DEPLOY_TYPE: DeployTypeDefinition<DeployConfigCloudRun> 
         DEPLOY_CLOUD_RUN_REGION: deployConfigRaw
           ? deployConfigRaw.region
           : undefined,
+        // google-auth-library & friends resolve the project id from this
+        // without a metadata-server round trip
+        GOOGLE_CLOUD_PROJECT: deployConfigRaw
+          ? deployConfigRaw.projectId
+          : undefined,
       };
     },
+    getLocalEnvVars: ({ deployConfigRaw }) =>
+      deployConfigRaw
+        ? { GOOGLE_CLOUD_PROJECT: deployConfigRaw.projectId }
+        : {},
     verifyJobSetupScript: (context) => {
       const deployConfig = context.deploy?.config as
         | DeployConfigCloudRun
@@ -171,3 +183,5 @@ export const GCLOUD_RUN_DEPLOY_TYPE: DeployTypeDefinition<DeployConfigCloudRun> 
       ]);
     },
   };
+export * from "./runtimeServiceAccount";
+export * from "./utils/serviceAccountNames";

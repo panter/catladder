@@ -1,7 +1,7 @@
 import type { Artifacts, EnvVars } from "../types";
 import type { JobImageConfig } from "../customImages/projectImages";
 import type { Services } from "../types/gitlab-ci-yml";
-import type { WithPostBuildTests } from "../postBuildTest/types";
+import type { WithNamedTests } from "../namedTests/types";
 
 import type { CatladderJob, CatladderJobCache } from "../types/jobs";
 
@@ -122,6 +122,17 @@ export type TestJobCustom = {
    * Defaults to `true` for audit jobs, `undefined` (not set) for lint and test jobs.
    */
   allowFailure?: boolean;
+
+  /**
+   * maximum run time of the job, as a duration with units, e.g. `"10m"`,
+   * `"1h 30m"` or `"90 minutes"` (units: s, m, h, d, w).
+   *
+   * GitLab: passed through as `timeout`. GitHub: converted to
+   * `timeout-minutes`, rounded up to whole minutes (minimum 1).
+   * When omitted, the platform default applies. An invalid value
+   * (including bare numbers like `"600"`) fails pipeline generation.
+   */
+  timeout?: string;
 };
 
 /**
@@ -244,7 +255,7 @@ export type BuildConfigBase = {
         releaseFiles?: string[];
       };
 } & WithCacheConfig &
-  WithPostBuildTests;
+  WithNamedTests;
 
 export type BuildConfigNodeBase = BuildConfigBase & {
   /**
@@ -446,7 +457,7 @@ export type BuildConfigFromWorkspace = {
    */
   artifactsExcludePaths?: string[];
 } & WithCacheConfig &
-  WithPostBuildTests;
+  WithNamedTests;
 export type BuildConfigStandalone =
   | BuildConfigNode
   | BuildConfigNodeStatic
@@ -514,7 +525,7 @@ export type WorkspaceBuildConfigBase = {
    */
   jobTags?: string[];
 } & WithCacheConfig &
-  WithPostBuildTests;
+  WithNamedTests;
 
 export type WorkspaceBuildConfigNode = {
   type: "node";
