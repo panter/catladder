@@ -6,7 +6,7 @@ import {
   isOfDeployType,
 } from "@catladder/pipeline";
 import type { IO } from "../core/types";
-import { runGcloud, runGcloudJson } from "./gcloud";
+import { GcloudError, runGcloud, runGcloudJson } from "./gcloud";
 import type { SecretsVault, WriteSecretsOptions } from "./types";
 
 const DEFAULT_PREFIX = "catladder";
@@ -18,6 +18,7 @@ export type GsmVaultConfig = {
   type: "google-secret-manager";
   project?: string;
   prefix?: string;
+  locations?: string[];
 };
 
 /**
@@ -66,6 +67,7 @@ export class GoogleSecretManagerVault implements SecretsVault {
 
   private readonly project: string;
   private readonly prefix: string;
+  private readonly locations?: string[];
 
   constructor(
     private readonly config: Config,
@@ -73,6 +75,22 @@ export class GoogleSecretManagerVault implements SecretsVault {
   ) {
     this.project = resolveGsmProject(config, vaultConfig);
     this.prefix = vaultConfig.prefix ?? DEFAULT_PREFIX;
+    if (vaultConfig.locations !== undefined) {
+      if (
+        !Array.isArray(vaultConfig.locations) ||
+        vaultConfig.locations.length === 0 ||
+        vaultConfig.locations.some(
+          (l) => typeof l !== "string" || !/^[a-z0-9-]+$/.test(l),
+        )
+      ) {
+        throw new Error(
+          `google-secret-manager vault: \`locations\` must be a non-empty list of GCP regions, e.g. ["europe-west6"]`,
+        );
+      }
+      this.locations = vaultConfig.locations;
+    }
+    // locations only affect where new secrets are created, not where
+    // they are read from, so they are not part of the cache identity
     this.id = `gsm:${this.project}:${this.prefix}`;
   }
 
@@ -141,9 +159,11 @@ export class GoogleSecretManagerVault implements SecretsVault {
             `--project=${this.project}`,
           ]);
       } catch (e) {
+        // disabled/destroyed latest version (FAILED_PRECONDITION) or a
+        // secret deleted between list and access (NOT_FOUND)
         if (
-          e instanceof Error &&
-          /FAILED_PRECONDITION|NOT_FOUND/.test(e.message)
+          e instanceof GcloudError &&
+          (e.code === "FAILED_PRECONDITION" || e.code === "NOT_FOUND")
         ) {
           io?.log(`⚠️ secret ${id} has no enabled version, skipping`);
           continue;
@@ -187,7 +207,7 @@ export class GoogleSecretManagerVault implements SecretsVault {
           "create",
           id,
           `--project=${this.project}`,
-          "--replication-policy=automatic",
+          ...this.replicationArgs(),
           `--labels=${[
             ["catladder-env", env],
             ["catladder-component", componentName],
@@ -211,12 +231,25 @@ export class GoogleSecretManagerVault implements SecretsVault {
     }
   }
 
+  /**
+   * replication of newly created secrets: user-managed in the configured
+   * `locations`, otherwise automatic (global)
+   */
+  private replicationArgs(): string[] {
+    return this.locations
+      ? [
+          "--replication-policy=user-managed",
+          `--locations=${this.locations.join(",")}`,
+        ]
+      : ["--replication-policy=automatic"];
+  }
+
   private async exists(id: string): Promise<boolean> {
     try {
       await runGcloud(["secrets", "describe", id, `--project=${this.project}`]);
       return true;
     } catch (e) {
-      if (e instanceof Error && /NOT_FOUND|not found/i.test(e.message)) {
+      if (e instanceof GcloudError && e.code === "NOT_FOUND") {
         return false;
       }
       throw e;

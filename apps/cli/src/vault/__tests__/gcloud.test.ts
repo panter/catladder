@@ -4,7 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { spawn } = vi.hoisted(() => ({ spawn: vi.fn() }));
 vi.mock("child_process", () => ({ spawn }));
 
-import { GcloudAuthError, runGcloud } from "../gcloud";
+import {
+  GcloudApiDisabledError,
+  GcloudAuthError,
+  GcloudError,
+  GcloudLocationPolicyError,
+  GcloudPermissionError,
+  runGcloud,
+} from "../gcloud";
 
 type FakeChild = EventEmitter & {
   stdout: EventEmitter;
@@ -65,11 +72,83 @@ describe("runGcloud", () => {
     expect(err.message).not.toContain("s3cret");
   });
 
-  it("maps PERMISSION_DENIED to GcloudAuthError", async () => {
-    fakeChild({ code: 1, stderr: "PERMISSION_DENIED: nope" });
-    await expect(runGcloud(["secrets", "list"])).rejects.toBeInstanceOf(
-      GcloudAuthError,
+  it("maps PERMISSION_DENIED to GcloudPermissionError and keeps gcloud's reason", async () => {
+    fakeChild({
+      code: 1,
+      stderr:
+        "ERROR: (gcloud.secrets.list) PERMISSION_DENIED: Permission 'secretmanager.secrets.list' denied",
+    });
+    const err = await runGcloud(["secrets", "list"]).catch((e) => e);
+    expect(err).toBeInstanceOf(GcloudPermissionError);
+    expect(err.code).toBe("PERMISSION_DENIED");
+    expect(err.message).toContain("secretmanager.secrets.list");
+    expect(err.message).not.toContain("auth login");
+  });
+
+  it("reports a disabled API instead of an auth problem", async () => {
+    fakeChild({
+      code: 1,
+      stderr:
+        "ERROR: (gcloud.secrets.list) PERMISSION_DENIED: Secret Manager API has not been used in project 123 before or it is disabled. reason: SERVICE_DISABLED",
+    });
+    const err = await runGcloud(["secrets", "list"]).catch((e) => e);
+    expect(err).toBeInstanceOf(GcloudApiDisabledError);
+    expect(err.message).toContain("catladder project setup");
+    expect(err.message).toContain("SERVICE_DISABLED");
+    expect(err.message).not.toContain("auth login");
+  });
+
+  it("reports an org location policy with the locations hint", async () => {
+    fakeChild({
+      code: 1,
+      stderr:
+        "ERROR: (gcloud.secrets.create) FAILED_PRECONDITION: Constraint constraints/gcp.resourceLocations violated for [orgpolicy:projects/1] attempting to create a secret in [global]",
+    });
+    const err = await runGcloud(["secrets", "create", "id"]).catch((e) => e);
+    expect(err).toBeInstanceOf(GcloudLocationPolicyError);
+    expect(err.code).toBe("FAILED_PRECONDITION");
+    expect(err.message).toContain("secrets.vault.locations");
+    expect(err.message).toContain("constraints/gcp.resourceLocations");
+  });
+
+  it("parses the status code of other failures", async () => {
+    fakeChild({
+      code: 1,
+      stderr:
+        "ERROR: (gcloud.secrets.describe) NOT_FOUND: Secret [x] not found.",
+    });
+    const err = await runGcloud(["secrets", "describe", "x"]).catch((e) => e);
+    expect(err).toBeInstanceOf(GcloudError);
+    expect(err).not.toBeInstanceOf(GcloudAuthError);
+    expect(err.code).toBe("NOT_FOUND");
+  });
+
+  it("explains a missing gcloud binary", async () => {
+    const child = fakeChild({ code: 0 });
+    child.stdin.end.mockImplementation(() =>
+      setImmediate(() =>
+        child.emit(
+          "error",
+          Object.assign(new Error("spawn gcloud ENOENT"), { code: "ENOENT" }),
+        ),
+      ),
     );
+    await expect(runGcloud(["secrets", "list"])).rejects.toThrow(
+      /not installed or not on PATH/,
+    );
+  });
+
+  it("decodes multi-byte characters split across chunks", async () => {
+    const child = fakeChild({ code: 0 });
+    const bytes = Buffer.from("grüezi", "utf-8");
+    child.stdin.end.mockImplementation(() =>
+      setImmediate(() => {
+        child.stdout.emit("data", bytes.subarray(0, 3));
+        child.stdout.emit("data", bytes.subarray(3));
+        child.emit("close", 0);
+      }),
+    );
+    expect(await runGcloud(["secrets", "versions", "access"])).toBe("grüezi");
   });
 
   it("maps a missing login to GcloudAuthError", async () => {
@@ -77,5 +156,17 @@ describe("runGcloud", () => {
     await expect(runGcloud(["secrets", "list"])).rejects.toBeInstanceOf(
       GcloudAuthError,
     );
+  });
+
+  it("maps an expired reauthentication to GcloudAuthError", async () => {
+    fakeChild({
+      code: 1,
+      stderr:
+        "ERROR: (gcloud.secrets.list) There was a problem refreshing your current auth tokens: Reauthentication failed. cannot prompt during non-interactive execution.",
+    });
+    const err = await runGcloud(["secrets", "list"]).catch((e) => e);
+    expect(err).toBeInstanceOf(GcloudAuthError);
+    expect(err.message).toContain("gcloud auth login");
+    expect(err.message).toContain("Reauthentication failed");
   });
 });

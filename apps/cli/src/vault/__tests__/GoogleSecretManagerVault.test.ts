@@ -1,6 +1,8 @@
 import type { Config } from "@catladder/pipeline";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IO } from "../../core/types";
+import type * as GcloudModule from "../gcloud";
+import { toGcloudError } from "../gcloud";
 import {
   GoogleSecretManagerVault,
   resolveGsmProject,
@@ -10,7 +12,14 @@ const { runGcloud, runGcloudJson } = vi.hoisted(() => ({
   runGcloud: vi.fn(),
   runGcloudJson: vi.fn(),
 }));
-vi.mock("../gcloud", () => ({ runGcloud, runGcloudJson }));
+vi.mock("../gcloud", async (importOriginal) => ({
+  ...(await importOriginal<typeof GcloudModule>()),
+  runGcloud,
+  runGcloudJson,
+}));
+
+/** what runGcloud rejects with for the given gcloud stderr */
+const gcloudFails = (stderr: string) => toGcloudError("secrets x y", stderr);
 
 const io = { log: vi.fn() } as unknown as IO;
 const config = {
@@ -61,6 +70,30 @@ describe("project resolution", () => {
   });
 });
 
+describe("locations", () => {
+  it.each([[[]], [["Europe West6"]], ["europe-west6"]])(
+    "rejects invalid locations %j",
+    (locations) => {
+      expect(
+        () =>
+          new GoogleSecretManagerVault(config, {
+            project: "p",
+            locations: locations as string[],
+          }),
+      ).toThrow(/locations/);
+    },
+  );
+
+  it("does not change the vault id (cache identity)", () => {
+    expect(
+      new GoogleSecretManagerVault(config, {
+        project: "p",
+        locations: ["europe-west6"],
+      }).id,
+    ).toBe("gsm:p:catladder");
+  });
+});
+
 describe("id", () => {
   it("changes with project and prefix", () => {
     const id = (o: object) => new GoogleSecretManagerVault(config, o).id;
@@ -104,7 +137,11 @@ describe("readAllSecrets", () => {
         labels: { "catladder-env": "dev", "catladder-component": "www" },
       },
     ]);
-    runGcloud.mockRejectedValue(new Error("FAILED_PRECONDITION: disabled"));
+    runGcloud.mockRejectedValue(
+      gcloudFails(
+        "ERROR: (gcloud.secrets.versions.access) FAILED_PRECONDITION: disabled",
+      ),
+    );
     expect(await vault().readAllSecrets(io)).toEqual({});
   });
 
@@ -130,7 +167,9 @@ describe("readAllSecrets", () => {
   });
 
   it("surfaces auth failures", async () => {
-    runGcloudJson.mockRejectedValue(new Error("run `gcloud auth login`"));
+    runGcloudJson.mockRejectedValue(
+      gcloudFails("Please run: gcloud auth login"),
+    );
     await expect(vault().readAllSecrets(io)).rejects.toThrow(/auth login/);
   });
 });
@@ -138,7 +177,10 @@ describe("readAllSecrets", () => {
 describe("writeSecrets", () => {
   it("creates missing secrets with labels and adds a version via stdin", async () => {
     runGcloud.mockImplementation(async (args: string[]) => {
-      if (args[1] === "describe") throw new Error("NOT_FOUND: not found");
+      if (args[1] === "describe")
+        throw gcloudFails(
+          "ERROR: (gcloud.secrets.describe) NOT_FOUND: not found",
+        );
       return "";
     });
     await vault().writeSecrets(io, "dev", "www", { A: "v", B: { x: 1 } });
@@ -152,6 +194,57 @@ describe("writeSecrets", () => {
     expect(adds.map((c) => c[1])).toEqual(["v", '{"x":1}']);
     for (const [args] of adds) expect(args).toContain("--data-file=-");
     expect(calls.some((c) => c[0].includes("destroy"))).toBe(false);
+    // default: automatic (global) replication
+    expect(create).toContain("--replication-policy=automatic");
+    expect(create.some((a: string) => a.startsWith("--locations"))).toBe(false);
+  });
+
+  it("creates secrets with user-managed replication in the configured locations", async () => {
+    runGcloud.mockImplementation(async (args: string[]) => {
+      if (args[1] === "describe")
+        throw gcloudFails(
+          "ERROR: (gcloud.secrets.describe) NOT_FOUND: not found",
+        );
+      return "";
+    });
+    await new GoogleSecretManagerVault(config, {
+      project: "proj",
+      locations: ["europe-west6", "europe-west3"],
+    }).writeSecrets(io, "dev", "www", { A: "v" });
+
+    const create = runGcloud.mock.calls.find((c) => c[0][1] === "create")![0];
+    expect(create).toContain("--replication-policy=user-managed");
+    expect(create).toContain("--locations=europe-west6,europe-west3");
+    expect(create).not.toContain("--replication-policy=automatic");
+  });
+
+  it("does not treat a denied describe as a missing secret", async () => {
+    runGcloud.mockRejectedValue(
+      gcloudFails(
+        "ERROR: (gcloud.secrets.describe) PERMISSION_DENIED: Permission 'secretmanager.secrets.get' denied (or it may not exist)",
+      ),
+    );
+    await expect(
+      vault().writeSecrets(io, "dev", "www", { A: "v" }),
+    ).rejects.toThrow(/lacks a permission/);
+    expect(runGcloud.mock.calls.some((c) => c[0][1] === "create")).toBe(false);
+  });
+
+  it("surfaces an org location policy with the locations hint", async () => {
+    runGcloud.mockImplementation(async (args: string[]) => {
+      if (args[1] === "describe")
+        throw gcloudFails(
+          "ERROR: (gcloud.secrets.describe) NOT_FOUND: not found",
+        );
+      throw gcloudFails(
+        "ERROR: (gcloud.secrets.create) FAILED_PRECONDITION: Constraint constraints/gcp.resourceLocations violated for [orgpolicy:projects/1] attempting to create a secret in [global]",
+      );
+    });
+    const err = await vault()
+      .writeSecrets(io, "dev", "www", { A: "v" })
+      .catch((e) => e);
+    expect(err.message).toMatch(/secrets\.vault\.locations/);
+    expect(err.message).toMatch(/constraints\/gcp\.resourceLocations/);
   });
 
   it("does not recreate existing secrets", async () => {
@@ -197,7 +290,9 @@ describe("writeSecrets", () => {
   });
 
   it("surfaces auth failures", async () => {
-    runGcloud.mockRejectedValue(new Error("gcloud auth login"));
+    runGcloud.mockRejectedValue(
+      gcloudFails("Reauthentication failed. cannot prompt"),
+    );
     await expect(
       vault().writeSecrets(io, "dev", "www", { A: "v" }),
     ).rejects.toThrow(/auth login/);

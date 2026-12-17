@@ -1,10 +1,14 @@
 import type { Config } from "@catladder/pipeline";
 import { getVaultConfig } from "@catladder/pipeline";
-import { runGcloud } from "../../../../../vault/gcloud";
+import { GcloudError, runGcloud } from "../../../../../vault/gcloud";
 import { resolveGsmProject } from "../../../../../vault/GoogleSecretManagerVault";
 import type { DoctorReport } from "./DoctorReport";
 
 const API = "secretmanager.googleapis.com";
+
+/** the cause-specific hint of a gcloud error, or the given fallback */
+const hintFor = (e: unknown, fallback: string) =>
+  e instanceof GcloudError && e.hint ? e.hint : fallback;
 
 /**
  * google-secret-manager vault: the API must be enabled in the vault's
@@ -43,7 +47,7 @@ export const checkSecretManager = async (
   } catch (e) {
     report.fail(
       `could not check whether ${API} is enabled in ${project}: ${e.message}`,
-      "run: gcloud auth login",
+      hintFor(e, "run: gcloud auth login"),
     );
     return;
   }
@@ -69,7 +73,10 @@ export const checkSecretManager = async (
   } catch (e) {
     report.fail(
       `access to secrets in ${project} denied: ${e.message}`,
-      "run: gcloud auth login; reading needs roles/secretmanager.secretAccessor (plus a way to list secrets), writing roles/secretmanager.admin",
+      hintFor(
+        e,
+        "run: gcloud auth login; reading needs roles/secretmanager.secretAccessor (plus a way to list secrets), writing roles/secretmanager.admin",
+      ),
     );
   }
 };

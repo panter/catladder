@@ -117,16 +117,21 @@ const config = {
       project: "my-gcp-project",
       // prefix of all secret ids, default "catladder"
       prefix: "catladder",
+      // optional: regions for new secrets (user-managed replication).
+      // Without it, secrets are created with automatic (global) replication
+      locations: ["europe-west6"],
     },
   },
 } satisfies Config;
 ```
 
-- **Needs `gcloud`**: catladder shells out to the `gcloud` CLI, so run `gcloud auth login` first. It never prompts; an auth failure is reported with a hint.
+- **Needs `gcloud`**: catladder shells out to the `gcloud` CLI, so run `gcloud auth login` first. It never prompts; when the login is missing or expired, the error says so.
 - **Naming**: one secret per value, with the id `<prefix>-<customer>-<app>-<env>-<component>-<KEY>`. Ids may only contain `[A-Za-z0-9_-]` (max. 255 characters), catladder fails with a clear error otherwise.
 - **Labels**: each secret gets the labels `catladder-env`, `catladder-component` and `catladder-app` (sanitized to GCP label rules: lowercase, max. 63 characters). They are used to list and map secrets back to their env/component.
 - **Setup and doctor**: `catladder project setup` enables `secretmanager.googleapis.com` in the vault project, `catladder project doctor` checks that it is enabled and that you can list secrets.
 - **IAM**: reading needs `roles/secretmanager.secretAccessor` (plus permission to list secrets), writing needs `roles/secretmanager.admin`. To scope access to catladder secrets, use IAM conditions on the secret **name prefix** (`resource.name.startsWith(...)`) rather than on labels, as labels are not available to IAM conditions.
+- **Locations**: without `locations`, new secrets use automatic (global) replication. Set `locations` to the allowed regions when your organization restricts resource locations (`constraints/gcp.resourceLocations`, writes otherwise fail with `FAILED_PRECONDITION … violated … in [global]`) or for data residency. It only applies when a secret is created; existing secrets keep their replication.
+- **Errors**: gcloud failures are reported with gcloud's own message plus a hint for the cause (expired login, missing permission, disabled API, location policy).
 - **Value size**: max. 64 KiB per secret.
 - **Number of calls**: reading performs one `gcloud secrets list` plus one `versions access` call per secret, so it gets slower with many secrets (values are cached locally, see `--vault-mode`).
 - **Backups**: every write adds a new secret _version_; Secret Manager retains the previous versions. catladder never disables or destroys versions, also not with `backup: false` — the backup option has no effect for this vault.

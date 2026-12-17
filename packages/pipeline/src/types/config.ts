@@ -665,6 +665,15 @@ export type SecretsVaultConfig =
        * @default "catladder"
        */
       prefix?: string;
+      /**
+       * regions to store new secrets in (user-managed replication), e.g.
+       * `["europe-west6"]`. Required when an organization policy
+       * restricts resource locations (`constraints/gcp.resourceLocations`)
+       * or for data residency. Without it, new secrets use automatic
+       * (global) replication. Only applies when a secret is created;
+       * existing secrets keep their replication.
+       */
+      locations?: string[];
     };
 
 export type SecretsConfig = {
