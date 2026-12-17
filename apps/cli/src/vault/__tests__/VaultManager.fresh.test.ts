@@ -61,3 +61,16 @@ describe("VaultManager.readSecrets fresh", () => {
     expect(readAllSecrets).not.toHaveBeenCalled();
   });
 });
+
+describe("VaultManager.readSecrets scope", () => {
+  beforeEach(() => {
+    vi.mocked(writeSecretsCache).mockResolvedValue(undefined);
+    vi.mocked(readSecretsCache).mockResolvedValue(null as never);
+  });
+
+  it("asks the vault only for the required (and cacheable) names", async () => {
+    const { manager, readAllSecrets } = managerWithVault();
+    await manager.readSecrets([NAME]);
+    expect(readAllSecrets).toHaveBeenCalledWith(null, { names: [NAME] });
+  });
+});

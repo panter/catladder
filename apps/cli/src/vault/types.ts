@@ -14,9 +14,17 @@ export type SecretsVault = {
 
   /**
    * all secrets as a flat map of raw secret variable names
-   * (CL_<ENV>_<COMPONENT>_<KEY>) to values
+   * (CL_<ENV>_<COMPONENT>_<KEY>) to values.
+   *
+   * With `options.names`, the caller needs only these: a vault that
+   * reads secret by secret (google-secret-manager) accesses only
+   * those, so an account that may read only some envs (e.g. local)
+   * is not asked for the others. Other vaults may return more.
    */
-  readAllSecrets(io: IO | null): Promise<Record<string, string>>;
+  readAllSecrets(
+    io: IO | null,
+    options?: ReadSecretsOptions,
+  ): Promise<Record<string, string>>;
 
   /**
    * upserts the secrets of one env and component
@@ -31,6 +39,11 @@ export type SecretsVault = {
     secrets: Record<string, unknown>,
     options?: WriteSecretsOptions,
   ): Promise<void>;
+};
+
+export type ReadSecretsOptions = {
+  /** the raw secret variable names the caller needs */
+  names?: string[];
 };
 
 export type WriteSecretsOptions = {

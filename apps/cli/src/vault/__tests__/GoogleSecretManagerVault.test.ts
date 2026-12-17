@@ -205,6 +205,64 @@ describe("readAllSecrets", () => {
     );
     await expect(vault().readAllSecrets(io)).rejects.toThrow(/auth login/);
   });
+
+  describe("partial access (e.g. developers allowed to read only local)", () => {
+    const listed = ["local", "dev", "prod"].map((env) => ({
+      name: `projects/1/secrets/catladder-pan-app-${env}-www-A`,
+      labels: { "catladder-env": env, "catladder-component": "www" },
+    }));
+    const denied = gcloudFails(
+      "ERROR: (gcloud.secrets.versions.access) PERMISSION_DENIED: Permission 'secretmanager.versions.access' denied",
+    );
+    const accessOnlyLocal = () =>
+      runGcloud.mockImplementation(async (args: string[]) => {
+        if (args.includes("--secret=catladder-pan-app-local-www-A")) {
+          return "local-value";
+        }
+        throw denied;
+      });
+
+    it("accesses only the requested names", async () => {
+      runGcloudJson.mockResolvedValue(listed);
+      accessOnlyLocal();
+      expect(
+        await vault().readAllSecrets(io, { names: ["CL_local_www_A"] }),
+      ).toEqual({ CL_local_www_A: "local-value" });
+      expect(runGcloud).toHaveBeenCalledTimes(1);
+      expect(io.log).not.toHaveBeenCalled();
+    });
+
+    it("skips denied secrets with one summarising warning", async () => {
+      runGcloudJson.mockResolvedValue(listed);
+      accessOnlyLocal();
+      expect(await vault().readAllSecrets(io)).toEqual({
+        CL_local_www_A: "local-value",
+      });
+      expect(io.log).toHaveBeenCalledTimes(1);
+      expect(io.log).toHaveBeenCalledWith(
+        expect.stringMatching(/2 secrets not readable .*\(dev, prod\)/),
+      );
+    });
+
+    it("fails when nothing at all is readable", async () => {
+      runGcloudJson.mockResolvedValue(listed);
+      runGcloud.mockRejectedValue(denied);
+      await expect(vault().readAllSecrets(io)).rejects.toThrow(
+        /PERMISSION_DENIED/,
+      );
+    });
+
+    it("fails when the listing is denied", async () => {
+      runGcloudJson.mockRejectedValue(
+        gcloudFails(
+          "ERROR: (gcloud.secrets.list) PERMISSION_DENIED: Permission 'secretmanager.secrets.list' denied",
+        ),
+      );
+      await expect(vault().readAllSecrets(io)).rejects.toThrow(
+        /PERMISSION_DENIED/,
+      );
+    });
+  });
 });
 
 describe("writeSecrets", () => {

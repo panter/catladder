@@ -105,7 +105,13 @@ none, secrets use automatic (global) replication, which an org policy on
 `constraints/gcp.resourceLocations` refuses (FAILED_PRECONDITION). It
 only applies to newly created secrets. Reading needs
 `roles/secretmanager.secretAccessor`, writing `roles/secretmanager.admin`;
-scope IAM conditions by secret name prefix, not labels. Every write adds a
+scope IAM conditions by secret name prefix, not labels. For developers
+who may read only the local env: `roles/secretmanager.viewer` without a
+condition (listing, no values) plus `secretAccessor` with the condition
+`resource.name.startsWith("projects/<number>/secrets/<prefix>-<customer>-<app>-local-")`.
+Reads access only the secrets a command needs (catenv: the local ones);
+secrets the account may not read are skipped with one warning, and it only
+fails when nothing is readable or listing is denied. Every write adds a
 version; old versions are kept and never destroyed (`backup: false`
 changes nothing). `project setup` enables the API, `project doctor`
 checks it; `localAccess` is refused with this vault.

@@ -6,8 +6,17 @@ import {
   isOfDeployType,
 } from "@catladder/pipeline";
 import type { IO } from "../core/types";
-import { GcloudError, runGcloud, runGcloudJson } from "./gcloud";
-import type { SecretsVault, WriteSecretsOptions } from "./types";
+import {
+  GcloudError,
+  GcloudPermissionError,
+  runGcloud,
+  runGcloudJson,
+} from "./gcloud";
+import type {
+  ReadSecretsOptions,
+  SecretsVault,
+  WriteSecretsOptions,
+} from "./types";
 
 const DEFAULT_PREFIX = "catladder";
 /** Secret Manager's limit for one secret version payload */
@@ -164,30 +173,54 @@ export class GoogleSecretManagerVault implements SecretsVault {
     return key ? { env, componentName, key } : null;
   }
 
-  async readAllSecrets(io: IO | null): Promise<Record<string, string>> {
+  /**
+   * lists the app's secrets (metadata only), then accesses the values
+   * one by one — with `names`, only those.
+   *
+   * A secret the account may not access (PERMISSION_DENIED, e.g.
+   * developers allowed to read only the local env's secrets) is
+   * skipped with one summarising warning. It still fails when the
+   * listing is denied or when nothing at all is readable, so a
+   * missing role or a wrong account does not pass silently.
+   */
+  async readAllSecrets(
+    io: IO | null,
+    { names }: ReadSecretsOptions = {},
+  ): Promise<Record<string, string>> {
     const secrets = await runGcloudJson<GsmSecret[]>([
       "secrets",
       "list",
       `--project=${this.project}`,
       `--filter=labels.catladder-app=${toLabel(this.config.appName)}`,
     ]);
+    const wanted = names ? new Set(names) : undefined;
 
     const result: Record<string, string> = {};
+    const denied: { env: string; error: GcloudPermissionError }[] = [];
     for (const secret of secrets) {
       const parsed = this.parseSecretId(secret);
       if (!parsed) continue;
+      const name = getSecretVarName(
+        parsed.env,
+        parsed.componentName,
+        parsed.key,
+      );
+      if (wanted && !wanted.has(name)) continue;
       const id = secret.name.split("/").pop() as string;
       try {
-        result[getSecretVarName(parsed.env, parsed.componentName, parsed.key)] =
-          await runGcloud([
-            "secrets",
-            "versions",
-            "access",
-            "latest",
-            `--secret=${id}`,
-            `--project=${this.project}`,
-          ]);
+        result[name] = await runGcloud([
+          "secrets",
+          "versions",
+          "access",
+          "latest",
+          `--secret=${id}`,
+          `--project=${this.project}`,
+        ]);
       } catch (e) {
+        if (e instanceof GcloudPermissionError) {
+          denied.push({ env: parsed.env, error: e });
+          continue;
+        }
         // disabled/destroyed latest version (FAILED_PRECONDITION) or a
         // secret deleted between list and access (NOT_FOUND)
         if (
@@ -199,6 +232,15 @@ export class GoogleSecretManagerVault implements SecretsVault {
         }
         throw e;
       }
+    }
+
+    if (denied.length > 0) {
+      // nothing readable at all: a missing role or the wrong account
+      if (Object.keys(result).length === 0) throw denied[0].error;
+      const envs = [...new Set(denied.map(({ env }) => env))].sort();
+      io?.log(
+        `⚠️ ${denied.length} secret${denied.length === 1 ? "" : "s"} not readable with your gcloud account (${envs.join(", ")}) — skipped`,
+      );
     }
     return result;
   }

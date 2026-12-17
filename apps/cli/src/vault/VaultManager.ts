@@ -116,9 +116,25 @@ export class VaultManager {
       return withoutMisses(known ?? {});
     }
 
-    const secrets = await this.vault.readAllSecrets(io);
+    const cacheable = await this.cacheableKeys();
+    // only what is required plus what gets cached: a vault that reads
+    // secret by secret then never touches other envs' secrets (which
+    // a developer's account may not be allowed to read)
+    const secrets = await this.vault.readAllSecrets(io, {
+      names: [
+        ...new Set([
+          ...requiredNames,
+          ...Object.entries(cacheable).flatMap(([componentName, keys]) =>
+            keys.map((key) => getSecretVarName(CACHED_ENV, componentName, key)),
+          ),
+        ]),
+      ],
+    });
     this.refreshed = true;
-    await writeSecretsCache(this.vault.id, await this.cacheableSubset(secrets));
+    await writeSecretsCache(
+      this.vault.id,
+      this.cacheableSubset(cacheable, secrets),
+    );
     return secrets;
   }
 
@@ -165,16 +181,25 @@ export class VaultManager {
     await updateSecretsCache(this.vault.id, env, componentName, secrets);
   }
 
+  /** the declared secret keys of the "local" env, per component */
+  private async cacheableKeys(): Promise<Record<string, string[]>> {
+    const keys: Record<string, string[]> = {};
+    for (const componentName of Object.keys(this.config.components)) {
+      keys[componentName] = await this.declaredSecretKeys(componentName);
+    }
+    return keys;
+  }
+
   /**
    * the subset of the vault secrets that may be cached: the declared
    * secrets of the "local" env, per component, as a hierarchy
    */
-  private async cacheableSubset(
+  private cacheableSubset(
+    cacheable: Record<string, string[]>,
     flatSecrets: Record<string, string>,
-  ): Promise<CachedSecrets> {
+  ): CachedSecrets {
     const local: CachedSecrets[string] = {};
-    for (const componentName of Object.keys(this.config.components)) {
-      const keys = await this.declaredSecretKeys(componentName);
+    for (const [componentName, keys] of Object.entries(cacheable)) {
       const values = Object.fromEntries(
         keys.map((key): [string, string | null] => [
           key,

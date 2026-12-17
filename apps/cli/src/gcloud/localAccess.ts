@@ -190,7 +190,9 @@ export const syncLocalAccessServiceAccount = async (
   // (older than the first setup, or holding an older key) would make us
   // believe the key is gone, delete the valid one and lock out every
   // other machine.
-  const stored = (await vaultManager.vault.readAllSecrets(io))[rawName];
+  const stored = (
+    await vaultManager.vault.readAllSecrets(io, { names: [rawName] })
+  )[rawName];
 
   const validKeyIds = await listUserManagedKeyIds(fullIdentifier);
   let storedKeyId: string | undefined;
