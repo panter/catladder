@@ -117,9 +117,10 @@ const config = {
       project: "my-gcp-project",
       // prefix of all secret ids, default "catladder"
       prefix: "catladder",
-      // optional: regions for new secrets (user-managed replication).
-      // Without it, secrets are created with automatic (global) replication
-      locations: ["europe-west6"],
+      // optional: regions new secrets are stored in (user-managed
+      // replication). Defaults to the regions of the google-cloudrun
+      // deploys; without any, secrets use automatic (global) replication
+      regions: ["europe-west6"],
     },
   },
 } satisfies Config;
@@ -130,7 +131,7 @@ const config = {
 - **Labels**: each secret gets the labels `catladder-env`, `catladder-component` and `catladder-app` (sanitized to GCP label rules: lowercase, max. 63 characters). They are used to list and map secrets back to their env/component.
 - **Setup and doctor**: `catladder project setup` enables `secretmanager.googleapis.com` in the vault project, `catladder project doctor` checks that it is enabled and that you can list secrets.
 - **IAM**: reading needs `roles/secretmanager.secretAccessor` (plus permission to list secrets), writing needs `roles/secretmanager.admin`. To scope access to catladder secrets, use IAM conditions on the secret **name prefix** (`resource.name.startsWith(...)`) rather than on labels, as labels are not available to IAM conditions.
-- **Locations**: without `locations`, new secrets use automatic (global) replication. Set `locations` to the allowed regions when your organization restricts resource locations (`constraints/gcp.resourceLocations`, writes otherwise fail with `FAILED_PRECONDITION … violated … in [global]`) or for data residency. It only applies when a secret is created; existing secrets keep their replication.
+- **Regions**: new secrets are stored only in `regions` (user-managed replication; same region names as the Cloud Run deploy `region`, several regions keep a copy in each). It defaults to the regions of your google-cloudrun deploys, so secrets live where the app runs. Without any Cloud Run deploy, secrets use automatic (global) replication, which organizations restricting resource locations (`constraints/gcp.resourceLocations`) refuse with `FAILED_PRECONDITION … violated … in [global]` — set `regions` then. It only applies when a secret is created; existing secrets keep their replication.
 - **Errors**: gcloud failures are reported with gcloud's own message plus a hint for the cause (expired login, missing permission, disabled API, location policy).
 - **Value size**: max. 64 KiB per secret.
 - **Number of calls**: reading performs one `gcloud secrets list` plus one `versions access` call per secret, so it gets slower with many secrets (values are cached locally, see `--vault-mode`).

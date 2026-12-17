@@ -6,6 +6,7 @@ import { toGcloudError } from "../gcloud";
 import {
   GoogleSecretManagerVault,
   resolveGsmProject,
+  resolveGsmRegions,
 } from "../GoogleSecretManagerVault";
 
 const { runGcloud, runGcloudJson } = vi.hoisted(() => ({
@@ -28,8 +29,8 @@ const config = {
   components: {},
 } as unknown as Config;
 
-const cloudRun = (projectId: string) => ({
-  deploy: { type: "google-cloudrun", projectId },
+const cloudRun = (projectId: string, region = "europe-west6") => ({
+  deploy: { type: "google-cloudrun", projectId, region },
 });
 const configWithProjects = (...ids: string[]): Config =>
   ({
@@ -39,6 +40,17 @@ const configWithProjects = (...ids: string[]): Config =>
       ids.map((id, i) => [
         `c${i}`,
         { build: { type: "node" }, ...cloudRun(id) },
+      ]),
+    ),
+  }) as unknown as Config;
+const configWithRegions = (...regions: string[]): Config =>
+  ({
+    customerName: "pan",
+    appName: "app",
+    components: Object.fromEntries(
+      regions.map((region, i) => [
+        `c${i}`,
+        { build: { type: "node" }, ...cloudRun("p", region) },
       ]),
     ),
   }) as unknown as Config;
@@ -70,17 +82,38 @@ describe("project resolution", () => {
   });
 });
 
-describe("locations", () => {
+describe("regions", () => {
+  it("prefers the explicit regions (deduplicated)", () => {
+    expect(
+      resolveGsmRegions(configWithRegions("europe-west3"), {
+        regions: ["europe-west6", "europe-west6", "europe-west1"],
+      }),
+    ).toEqual(["europe-west6", "europe-west1"]);
+  });
+
+  it("defaults to the regions of the cloudrun deploys", () => {
+    expect(
+      resolveGsmRegions(
+        configWithRegions("europe-west6", "europe-west3", "europe-west6"),
+        {},
+      ),
+    ).toEqual(["europe-west3", "europe-west6"]);
+  });
+
+  it("falls back to automatic replication without cloudrun deploys", () => {
+    expect(resolveGsmRegions(config, {})).toBeUndefined();
+  });
+
   it.each([[[]], [["Europe West6"]], ["europe-west6"]])(
-    "rejects invalid locations %j",
-    (locations) => {
+    "rejects invalid regions %j",
+    (regions) => {
       expect(
         () =>
           new GoogleSecretManagerVault(config, {
             project: "p",
-            locations: locations as string[],
+            regions: regions as never,
           }),
-      ).toThrow(/locations/);
+      ).toThrow(/regions/);
     },
   );
 
@@ -88,7 +121,7 @@ describe("locations", () => {
     expect(
       new GoogleSecretManagerVault(config, {
         project: "p",
-        locations: ["europe-west6"],
+        regions: ["europe-west6"],
       }).id,
     ).toBe("gsm:p:catladder");
   });
@@ -199,7 +232,7 @@ describe("writeSecrets", () => {
     expect(create.some((a: string) => a.startsWith("--locations"))).toBe(false);
   });
 
-  it("creates secrets with user-managed replication in the configured locations", async () => {
+  it("creates secrets with user-managed replication in the configured regions", async () => {
     runGcloud.mockImplementation(async (args: string[]) => {
       if (args[1] === "describe")
         throw gcloudFails(
@@ -209,7 +242,7 @@ describe("writeSecrets", () => {
     });
     await new GoogleSecretManagerVault(config, {
       project: "proj",
-      locations: ["europe-west6", "europe-west3"],
+      regions: ["europe-west6", "europe-west3"],
     }).writeSecrets(io, "dev", "www", { A: "v" });
 
     const create = runGcloud.mock.calls.find((c) => c[0][1] === "create")![0];
@@ -230,7 +263,23 @@ describe("writeSecrets", () => {
     expect(runGcloud.mock.calls.some((c) => c[0][1] === "create")).toBe(false);
   });
 
-  it("surfaces an org location policy with the locations hint", async () => {
+  it("defaults to the cloudrun deploy region", async () => {
+    runGcloud.mockImplementation(async (args: string[]) => {
+      if (args[1] === "describe")
+        throw gcloudFails(
+          "ERROR: (gcloud.secrets.describe) NOT_FOUND: not found",
+        );
+      return "";
+    });
+    await new GoogleSecretManagerVault(configWithRegions("europe-west6"), {
+      project: "proj",
+    }).writeSecrets(io, "dev", "c0", { A: "v" });
+    const create = runGcloud.mock.calls.find((c) => c[0][1] === "create")![0];
+    expect(create).toContain("--replication-policy=user-managed");
+    expect(create).toContain("--locations=europe-west6");
+  });
+
+  it("surfaces an org location policy with the regions hint", async () => {
     runGcloud.mockImplementation(async (args: string[]) => {
       if (args[1] === "describe")
         throw gcloudFails(
@@ -243,7 +292,7 @@ describe("writeSecrets", () => {
     const err = await vault()
       .writeSecrets(io, "dev", "www", { A: "v" })
       .catch((e) => e);
-    expect(err.message).toMatch(/secrets\.vault\.locations/);
+    expect(err.message).toMatch(/secrets\.vault\.regions/);
     expect(err.message).toMatch(/constraints\/gcp\.resourceLocations/);
   });
 

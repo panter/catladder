@@ -1,4 +1,4 @@
-import type { Config } from "@catladder/pipeline";
+import type { Config, Gcloudregion } from "@catladder/pipeline";
 import {
   getAllEnvsInAllComponents,
   getEnvConfig,
@@ -18,7 +18,24 @@ export type GsmVaultConfig = {
   type: "google-secret-manager";
   project?: string;
   prefix?: string;
-  locations?: string[];
+  regions?: Gcloudregion[];
+};
+
+/** the google-cloudrun deploys of all components and envs */
+const getCloudRunDeploys = (config: Config) => {
+  const deploys = [];
+  for (const componentName of Object.keys(config.components)) {
+    for (const env of getAllEnvsInAllComponents(config)) {
+      let deploy;
+      try {
+        deploy = getEnvConfig(config, componentName, env).deploy;
+      } catch {
+        continue;
+      }
+      if (isOfDeployType(deploy, "google-cloudrun")) deploys.push(deploy);
+    }
+  }
+  return deploys;
 };
 
 /**
@@ -31,26 +48,50 @@ export const resolveGsmProject = (
 ): string => {
   if (vaultConfig.project) return vaultConfig.project;
 
-  const projectIds = new Set<string>();
-  for (const componentName of Object.keys(config.components)) {
-    for (const env of getAllEnvsInAllComponents(config)) {
-      let deploy;
-      try {
-        deploy = getEnvConfig(config, componentName, env).deploy;
-      } catch {
-        continue;
-      }
-      if (isOfDeployType(deploy, "google-cloudrun") && deploy.projectId) {
-        projectIds.add(deploy.projectId);
-      }
-    }
-  }
+  const projectIds = new Set(
+    getCloudRunDeploys(config)
+      .map((deploy) => deploy.projectId)
+      .filter(Boolean),
+  );
   if (projectIds.size === 1) return [...projectIds][0];
   throw new Error(
     projectIds.size === 0
       ? "google-secret-manager vault: no google-cloudrun deploy to derive the GCP project from — set secrets.vault.project"
       : `google-secret-manager vault: the google-cloudrun deploys use several GCP projects (${[...projectIds].join(", ")}) — set secrets.vault.project`,
   );
+};
+
+/**
+ * the regions new secrets are stored in: the explicit `regions`,
+ * otherwise the regions of the google-cloudrun deploys (secrets live
+ * where the app runs). `undefined` means automatic (global) replication,
+ * when there is no cloudrun deploy to derive them from.
+ */
+export const resolveGsmRegions = (
+  config: Config,
+  vaultConfig: { regions?: string[] },
+): string[] | undefined => {
+  if (vaultConfig.regions !== undefined) {
+    const { regions } = vaultConfig;
+    if (
+      !Array.isArray(regions) ||
+      regions.length === 0 ||
+      regions.some((r) => typeof r !== "string" || !/^[a-z0-9-]+$/.test(r))
+    ) {
+      throw new Error(
+        `google-secret-manager vault: \`regions\` must be a non-empty list of GCP regions, e.g. ["europe-west6"]`,
+      );
+    }
+    return [...new Set(regions)];
+  }
+  const deployRegions = [
+    ...new Set(
+      getCloudRunDeploys(config)
+        .map((deploy) => deploy.region)
+        .filter(Boolean),
+    ),
+  ].sort();
+  return deployRegions.length > 0 ? deployRegions : undefined;
 };
 
 /** GCP label rules: lowercase, [a-z0-9_-], at most 63 chars */
@@ -67,7 +108,8 @@ export class GoogleSecretManagerVault implements SecretsVault {
 
   private readonly project: string;
   private readonly prefix: string;
-  private readonly locations?: string[];
+  /** regions of new secrets; undefined = automatic replication */
+  readonly regions?: string[];
 
   constructor(
     private readonly config: Config,
@@ -75,22 +117,9 @@ export class GoogleSecretManagerVault implements SecretsVault {
   ) {
     this.project = resolveGsmProject(config, vaultConfig);
     this.prefix = vaultConfig.prefix ?? DEFAULT_PREFIX;
-    if (vaultConfig.locations !== undefined) {
-      if (
-        !Array.isArray(vaultConfig.locations) ||
-        vaultConfig.locations.length === 0 ||
-        vaultConfig.locations.some(
-          (l) => typeof l !== "string" || !/^[a-z0-9-]+$/.test(l),
-        )
-      ) {
-        throw new Error(
-          `google-secret-manager vault: \`locations\` must be a non-empty list of GCP regions, e.g. ["europe-west6"]`,
-        );
-      }
-      this.locations = vaultConfig.locations;
-    }
-    // locations only affect where new secrets are created, not where
-    // they are read from, so they are not part of the cache identity
+    this.regions = resolveGsmRegions(config, vaultConfig);
+    // regions only affect where new secrets are created, not where they
+    // are read from, so they are not part of the cache identity
     this.id = `gsm:${this.project}:${this.prefix}`;
   }
 
@@ -232,14 +261,14 @@ export class GoogleSecretManagerVault implements SecretsVault {
   }
 
   /**
-   * replication of newly created secrets: user-managed in the configured
-   * `locations`, otherwise automatic (global)
+   * replication of newly created secrets: user-managed in the vault's
+   * regions, otherwise automatic (global)
    */
   private replicationArgs(): string[] {
-    return this.locations
+    return this.regions
       ? [
           "--replication-policy=user-managed",
-          `--locations=${this.locations.join(",")}`,
+          `--locations=${this.regions.join(",")}`,
         ]
       : ["--replication-policy=automatic"];
   }

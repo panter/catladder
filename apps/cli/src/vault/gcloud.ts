@@ -84,7 +84,7 @@ export const toGcloudError = (command: string, stderr: string): GcloudError => {
       command,
       stderr,
       code,
-      'an organization policy restricts resource locations — set `secrets.vault.locations` in catladder.ts to allowed regions, e.g. ["europe-west6"]',
+      'an organization policy restricts resource locations — set `secrets.vault.regions` in catladder.ts to allowed regions, e.g. ["europe-west6"]',
     );
   }
   if (AUTH_PATTERNS.some((re) => re.test(stderr))) {

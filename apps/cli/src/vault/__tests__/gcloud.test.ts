@@ -98,7 +98,7 @@ describe("runGcloud", () => {
     expect(err.message).not.toContain("auth login");
   });
 
-  it("reports an org location policy with the locations hint", async () => {
+  it("reports an org location policy with the regions hint", async () => {
     fakeChild({
       code: 1,
       stderr:
@@ -107,7 +107,7 @@ describe("runGcloud", () => {
     const err = await runGcloud(["secrets", "create", "id"]).catch((e) => e);
     expect(err).toBeInstanceOf(GcloudLocationPolicyError);
     expect(err.code).toBe("FAILED_PRECONDITION");
-    expect(err.message).toContain("secrets.vault.locations");
+    expect(err.message).toContain("secrets.vault.regions");
     expect(err.message).toContain("constraints/gcp.resourceLocations");
   });
 
