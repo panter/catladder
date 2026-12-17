@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.24.0 (2026-12-17)
+
+### Minor Changes
+
+- New `google-secret-manager` secrets vault (`secrets.vault: { type: "google-secret-manager", project }`): secrets are stored in Google Cloud Secret Manager and read/written with each developer's own gcloud login, so projects without GitLab or Bitwarden can manage their secrets themselves. `project setup` enables the Secret Manager API and `project doctor` checks access.
+
+### Patch Changes
+
+- `project config-secrets` and `project secrets-pull` now always load the current values from the vault instead of the local cache, and `config-secrets` writes back only the values you changed. Saving no longer overwrites a value someone else changed meanwhile with a stale one, and untouched secrets are not rewritten (and not re-mirrored to CI).
+
 ## 5.23.0 (2026-12-14)
 
 ### Minor Changes
