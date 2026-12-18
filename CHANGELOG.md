@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.24.2 (2026-12-18)
+
+### Patch Changes
+
+- Removed the `catladder project worktime` and `catladder fun starwars` joke commands. `worktime` piped a remote script from a URL shortener into `bash` (`curl … | bash`) and `starwars` opened a raw telnet connection, both of which supply-chain scanners rightly flag in a published package.
+
 ## 5.24.1 (2026-12-17)
 
 ### Patch Changes
