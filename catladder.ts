@@ -45,13 +45,6 @@ const config: Config = {
       // npm has no staging — tagged releases publish latest directly
       env: {
         stage: false,
-        // canary publishes authenticate with an npm token (npm allows
-        // only one trusted publisher, the release workflow owns it —
-        // see #33). The token can expire, and a canary is a
-        // nice-to-have: don't let a failed publish block the release
-        // (dev) or MR merges (review). Tagged releases stay strict.
-        dev: { deploy: { allowFailure: true } },
-        review: { deploy: { allowFailure: true } },
       },
       build: {
         from: "base",
@@ -61,6 +54,11 @@ const config: Config = {
         // tagged releases also attach the tarball to the github
         // release, installable from there while npm is unavailable
         releaseAsset: true,
+        // main and PRs only pack their canary into a run artifact: npm
+        // allows one trusted publisher (the release workflow, see #33),
+        // so canary publishes needed a personal npm token, and npm's
+        // publish-time scan suspended that account over one of them
+        canary: "artifact",
       },
     },
     docs: {

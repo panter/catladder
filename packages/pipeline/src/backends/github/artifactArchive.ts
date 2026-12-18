@@ -133,3 +133,41 @@ export const createArtifactDownloadSteps = (
           shell: "bash",
         },
       ];
+
+/**
+ * the github artifact name of an exposed artifact (gitlab
+ * `artifacts.expose_as`): the label plus the job id, unique per run
+ */
+export const exposedArtifactName = (jobId: string, exposeAs: string) =>
+  `${exposeAs
+    .toLowerCase()
+    .replace(/[^0-9a-z]+/g, "-")
+    .replace(/^-+|-+$/g, "")}-${jobId}`;
+
+/**
+ * uploads an exposed artifact (gitlab `artifacts.expose_as`) for people
+ * to download from the run page: the paths go to upload-artifact
+ * directly, so the download is a zip of the files themselves instead of
+ * a zip around the hand-off tar.
+ */
+export const createExposedArtifactUploadSteps = (
+  jobId: string,
+  exposeAs: string,
+  paths: string[],
+  condition?: string,
+  retentionDays?: number,
+): GithubStep[] => [
+  {
+    name: `Upload ${exposeAs}`,
+    ...(condition ? { if: condition } : {}),
+    uses: "actions/upload-artifact@v4",
+    with: {
+      name: exposedArtifactName(jobId, exposeAs),
+      path: paths.join("\n"),
+      "if-no-files-found": "error",
+      ...(retentionDays !== undefined
+        ? { "retention-days": retentionDays }
+        : {}),
+    },
+  },
+];

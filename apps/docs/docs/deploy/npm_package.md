@@ -18,6 +18,20 @@ MR canaries are real, installable versions — reviewers can
 `yarn add your-package@0.0.0-feat-x-abc123` to try a change before it
 merges.
 
+### Canaries as job artifacts
+
+`canary: "artifact"` keeps canaries off the registry: the main branch
+and merge requests only `npm pack` their `0.0.0-<branch-slug>-<sha>`
+version and keep the tarball as a job artifact. On GitLab the merge
+request links it ("npm package"); on GitHub it is listed in the run's
+artifacts as `npm-package-<job>` (a zip around the `.tgz`). Install it
+with `yarn add ./your-package-0.0.0-feat-x-abc123.tgz`.
+
+Nothing reaches the registry, so these envs need no credentials:
+only tagged releases publish, and with
+[trusted publishing](#trusted-publishing--oidc-github-only) the
+project stores no npm token at all.
+
 ```ts title="catladder.ts"
 components: {
   lib: {
@@ -31,6 +45,7 @@ components: {
       // access: "public",                       // default
       // registry: "https://registry.npmjs.org/", // default
       // distTag: "nightly",                     // override the derivation
+      // canary: "artifact",                     // main/MRs only pack, see above
     },
   },
 },
@@ -64,7 +79,8 @@ deploy job; the rest is one-time setup on npmjs.com:
 
 npm allows exactly **one** trusted publisher per package, so canary
 publishes coming from the main-branch and review workflows
-(`catladder-main.yml` / `catladder-review.yml`) still need `NPM_TOKEN`.
+(`catladder-main.yml` / `catladder-review.yml`) still need `NPM_TOKEN`
+— or set `canary: "artifact"` so they don't publish at all.
 
 If `NPM_TOKEN` is set it always wins over OIDC — unset it once trusted
 publishing works, otherwise the token silently stays in charge. When

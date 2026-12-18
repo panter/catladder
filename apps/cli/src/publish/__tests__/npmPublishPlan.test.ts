@@ -110,6 +110,23 @@ describe("parseNpmPublishArgs", () => {
     ).toMatchObject({ dir: "apps/cli", envType: "prod", releaseAsset: true });
   });
 
+  it("parses --pack-destination", () => {
+    expect(
+      parseNpmPublishArgs([
+        "--dir",
+        "apps/cli",
+        "--env-type",
+        "review",
+        "--pack-destination",
+        "catladder-npm-package",
+      ]),
+    ).toEqual({
+      dir: "apps/cli",
+      envType: "review",
+      packDestination: "catladder-npm-package",
+    });
+  });
+
   it("rejects an invalid --release-asset value", () => {
     expect(
       parseNpmPublishArgs([

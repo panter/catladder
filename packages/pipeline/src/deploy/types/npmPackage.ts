@@ -17,7 +17,9 @@ export type DeployConfigNpmPackage = {
    * `latest` directly (prod then auto-deploys).
    *
    * The publish authenticates with the `NPM_TOKEN` secret (managed
-   * like any other catladder secret).
+   * like any other catladder secret), or with trusted publishing (OIDC)
+   * on github when no token is set. See {@link canary} to keep
+   * canaries off the registry.
    */
   type: "npmPackage";
 
@@ -52,4 +54,23 @@ export type DeployConfigNpmPackage = {
    * @default false
    */
   releaseAsset?: boolean;
+
+  /**
+   * what the main branch (`dev`) and merge requests (`review`) do with
+   * their canary version `0.0.0-<branch-slug>-<sha>`:
+   *
+   * - `"publish"`: publish it to the registry (see the dist-tag rules
+   *   above). Needs the `NPM_TOKEN` secret in these envs, because npm
+   *   accepts only one trusted publisher per package (the release
+   *   workflow).
+   * - `"artifact"`: only pack it (`npm pack`) and keep the tarball as a
+   *   job artifact, linked from the merge request on gitlab
+   *   (`expose_as`) and listed under the run's artifacts on github
+   *   (zipped). Nothing reaches the registry and no credentials are
+   *   needed. Install it with `<pm> add ./<name>-0.0.0-<slug>-<sha>.tgz`.
+   *
+   * Tagged releases always publish.
+   * @default "publish"
+   */
+  canary?: "publish" | "artifact";
 } & DeployConfigBase;

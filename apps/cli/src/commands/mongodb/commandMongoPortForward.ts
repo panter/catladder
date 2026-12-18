@@ -5,7 +5,6 @@ import { startKubePortForward } from "../../kubernetes/portForward";
 import { getProjectNamespace } from "../../utils/projects";
 import { ensureCluster } from "../../apps/cli/commands/project/utils/ensureCluster";
 import { getProjectMongodbAllPodsSortedWithLabel } from "../../apps/cli/commands/mongodb/utils";
-import clipboard from "clipboardy";
 import { envAndComponents } from "../../apps/cli/commands/project/utils/autocompletions";
 import { hasDeployType } from "../availability";
 
@@ -44,13 +43,10 @@ export const commandMongoPortForward = defineCommand({
     const envVars = await getEnvVarsResolved(ctx, env, componentName);
     const MONGODB_ROOT_PASSWORD = envVars?.MONGODB_ROOT_PASSWORD;
     const connectionUrl = `mongodb://root:${MONGODB_ROOT_PASSWORD}@localhost:${localPort}`;
-    clipboard.writeSync(connectionUrl);
     ctx.log("");
     ctx.log("username: root");
     ctx.log(`password: ${MONGODB_ROOT_PASSWORD}`);
     ctx.log(`connection string: ${connectionUrl}`);
-    ctx.log("");
-    ctx.log("👆 connection string has been copied to your clipboard!");
     ctx.log("");
 
     return startKubePortForward(podName, localPort, 27017, namespace);

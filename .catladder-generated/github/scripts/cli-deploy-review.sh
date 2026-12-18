@@ -37,8 +37,7 @@ export HOSTNAME="unknown-host.example.com"
 export ROOT_URL="https://unknown-host.example.com"
 export HOSTNAME_INTERNAL="unknown-host.example.com"
 export ROOT_URL_INTERNAL="https://unknown-host.example.com"
-export NPM_TOKEN="$CL_review_cli_NPM_TOKEN"
-export _ALL_ENV_VAR_KEYS="[\"ENV_SHORT\",\"APP_DIR\",\"ENV_TYPE\",\"BUILD_INFO_BUILD_ID\",\"BUILD_INFO_BUILD_TIME\",\"BUILD_INFO_CURRENT_VERSION\",\"HOSTNAME\",\"ROOT_URL\",\"HOSTNAME_INTERNAL\",\"ROOT_URL_INTERNAL\",\"NPM_TOKEN\"]"
+export _ALL_ENV_VAR_KEYS="[\"ENV_SHORT\",\"APP_DIR\",\"ENV_TYPE\",\"BUILD_INFO_BUILD_ID\",\"BUILD_INFO_BUILD_TIME\",\"BUILD_INFO_CURRENT_VERSION\",\"HOSTNAME\",\"ROOT_URL\",\"HOSTNAME_INTERNAL\",\"ROOT_URL_INTERNAL\"]"
 collapseable_section_end "injectvars"
-node .catladder-generated/catci/index.js publish npm --dir apps/cli --env-type review
+node .catladder-generated/catci/index.js publish npm --dir apps/cli --env-type review --pack-destination catladder-npm-package
 echo "url=$ROOT_URL" >> "$GITHUB_OUTPUT"
