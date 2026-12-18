@@ -85,7 +85,18 @@ or `city-bd close <id> --reason "..."`, `city-bd update <id> --priority 1 --appe
 File flags (`--description-file` etc.) are read by the client, never by the server. Not
 available: `delete`, store commands (dolt, sql writes, init, sync) and setting
 `approved`/`triage-checked` directly. Act like a careful person at the keyboard: do not
-claim or close beads that city workers are working on unless the person asks.
+claim beads that city workers are working on unless the person asks.
+
+Remote `close` needs the scoped `close` permission. You may close ordinary
+open/in_progress beads assigned to the signed-in person by registered email,
+alias, user_id or register name. The assignee stays unchanged; the close actor
+uses its exact spelling and the reason records "closed via city-beads API on
+behalf of <name>" after your reason. Foreign or worker assignments are refused,
+also for admins. Workflow roots/steps/convoys and `--force`/`-f` are unavailable.
+Unassigned beads keep bd's existing behavior under the remote-agent actor.
+All IDs are authorized before any close; a later failure reports applied, failed
+and pending IDs. Inspect the failed bead before retrying because its result may
+be unknown. Approval rules and other edits are unchanged.
 
 **Dependencies:** set them before approval, so an approved bead does not start before
 its prerequisite is done:

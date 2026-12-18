@@ -33,6 +33,8 @@ const usage = `usage: city-bd [--rig <city>/<rig>] <command>
   plan-feedback <id> <gate> <answer> <quote...>   ONLY on the person's explicit words; quote = their exact words
   update|close|reopen|defer|undefer <id> [bd flags]   bead edits as with local bd, e.g. close ev-1 --reason "done"
   close <id> --reason "done"    do not close in_progress workflow roots remotely; let the city finish
+                                own registered assignee or unassigned only; keeps assignee and API attribution
+                                foreign/worker assignments (also for admins) and workflow machinery are refused
   --force                      not available remotely; use the city workflow to close roots
   label remove <id> <label>
   dep add <later> --blocked-by <earlier> [--type blocks|discovered-from|related]   same rig, work beads only
