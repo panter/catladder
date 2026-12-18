@@ -203,6 +203,25 @@ The variable lands in the component's `.env` (e.g. `apps/web/.env`), not
 in a root `.env`: scripts run from the repo root must load that file
 (`node --env-file-if-exists=apps/web/.env …`).
 
+For a component with `cloudSql`, `localAccess: { db: "readonly" }`
+(`{ mode: "readonly", allowProd: true }` to include prod; the project
+default skips prod) makes `project setup` create the Postgres role
+`catladder_readonly_<hash>` (unique per project, component and environment) (SELECT on the `public` schema, sessions default to read-only;
+needs `psql` and `cloud-sql-proxy`) and grant the local access service
+account `roles/cloudsql.client` (project-wide, it can reach every Cloud SQL
+instance of the project). Credentials go to the `local` secret store;
+`catenv` writes `.catladder/local-access/db-<env>-<component>.env` (0600,
+`PG*` vars + `DATABASE_URL` for `localhost:54330`) and exposes its path as
+`CATLADDER_LOCAL_ACCESS_DB_<ENV>_ENV_FILE`. Start the proxy yourself with
+the env's key file:
+`cloud-sql-proxy --credentials-file "$CATLADDER_LOCAL_ACCESS_GCP_<ENV>_KEY_FILE" --port 54330 <instance>`.
+Components without `cloudSql` skip database access and its IAM binding.
+The role receives no write grants; existing PUBLIC grants and other role
+memberships still apply. Only tables created by the app user in `public`
+receive default SELECT grants.
+Review envs are not provisioned (one database per merge request, created at
+deploy time).
+
 ## Related skills
 
 - `catladder-config` — general catladder.ts structure and regeneration

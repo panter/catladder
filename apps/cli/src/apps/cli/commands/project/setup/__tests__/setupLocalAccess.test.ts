@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = { config: {} as Config };
 const sync = vi.fn(async () => {});
+const syncDb = vi.fn(async () => {});
+vi.mock("../../../../../../gcloud/localAccessDb", () => ({
+  syncLocalAccessDb: (...args: unknown[]) => (syncDb as any)(...args),
+}));
 vi.mock("../../../../../../config/getProjectConfig", () => ({
   getProjectConfig: async () => state.config,
 }));
@@ -31,7 +35,10 @@ const config = (vault: unknown) =>
 
 const io = { log: () => {} } as any;
 
-beforeEach(() => sync.mockClear());
+beforeEach(() => {
+  sync.mockClear();
+  syncDb.mockClear();
+});
 
 describe("setupLocalAccess vault compatibility", () => {
   it("refuses the gitlab vault", async () => {
@@ -55,4 +62,28 @@ describe("setupLocalAccess vault compatibility", () => {
     await setupLocalAccess(io, context);
     expect(sync).toHaveBeenCalledTimes(1);
   });
+});
+
+it("skips db provisioning and cloudsql.client on components without cloudSql", async () => {
+  state.config = {
+    ...config({ type: "bitwarden" }),
+    localAccess: { db: "readonly" },
+  };
+  await setupLocalAccess(io, context);
+  expect((sync.mock.calls[0] as unknown[])[3]).toEqual([]);
+  expect(syncDb).not.toHaveBeenCalled();
+});
+
+it("provisions db access only on the Cloud SQL component", async () => {
+  const deploy = { ...cloudRun, cloudSql: { instanceConnectionName: "p:r:i" } };
+  state.config = {
+    ...config({ type: "bitwarden" }),
+    localAccess: { db: "readonly" },
+    components: { web: { dir: ".", build: false, deploy } },
+  } as any;
+  await setupLocalAccess(io, { ...context, deploy: { config: deploy } } as any);
+  expect((sync.mock.calls[0] as unknown[])[3]).toEqual([
+    "roles/cloudsql.client",
+  ]);
+  expect(syncDb).toHaveBeenCalledWith(io, expect.anything(), "p:r:i", true);
 });

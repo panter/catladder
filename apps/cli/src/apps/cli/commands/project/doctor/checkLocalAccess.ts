@@ -33,7 +33,7 @@ export const checkLocalAccess = async (
     const label = `${context.env}:${context.name}`;
     let declared: string[];
     try {
-      declared = getLocalAccessGcpRoles(config, context.env);
+      declared = getLocalAccessGcpRoles(config, context.env, context.name);
       getLocalAccessGcpCredentialsEnvVars(config, context.name);
     } catch (e) {
       return { label, invalid: e.message as string };
