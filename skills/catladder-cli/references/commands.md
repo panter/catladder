@@ -26,10 +26,6 @@ restore a db from one source to another target
 
 something for jonas.
 
-## `catladder fun starwars`
-
-Long time ago... in a galaxy far far away...
-
 ## `catladder k8s current-context`
 
 show current kubernetes context

@@ -59,4 +59,3 @@ export { commandSecurityAuditCreate } from "./security/commandSecurityAuditCreat
 
 // Fun commands
 export { commandDadjoke } from "./fun/commandDadjoke";
-export { commandStarwars } from "./fun/commandStarwars";
