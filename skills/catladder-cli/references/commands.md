@@ -318,10 +318,6 @@ Initializes all environments and creates required resources, service accounts, e
 
 - `component` (positional): component name
 
-## `catladder project worktime`
-
-show the total worktime that you spent on a project
-
 ## `catladder security audit ci-job [path] [token] [mainBranch] [projectId] [userId]`
 
 Evaluates security audit document. Creates MR with template if missing.
