@@ -28,10 +28,6 @@ restore a db from one source to another target
 
 something for jonas.
 
-## `catladder fun starwars`
-
-Long time ago... in a galaxy far far away...
-
 ## `catladder k8s current-context`
 
 show current kubernetes context
@@ -319,10 +315,6 @@ evaluate project's security audit document
 Initializes all environments and creates required resources, service accounts, etc.
 
 - `component` (positional): component name
-
-## `catladder project worktime`
-
-show the total worktime that you spent on a project
 
 ## `catladder security audit ci-job [path] [token] [mainBranch] [projectId] [userId]`
 
