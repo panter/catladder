@@ -5,8 +5,7 @@ description: Hand work to a Gas City as beads instead of coding it yourself. Use
 
 # Handing work to the city
 
-The city builds; sessions (and the Mayor) describe work as **beads**. A dispatcher order picks up ready, approved
-beads and starts the right workflow – you never start workflows yourself.
+The city builds; sessions (and the Mayor) describe work as **beads**. A dispatcher order picks up ready beads with valid approval provenance and starts the right workflow – you never start workflows yourself.
 
 ## Rules
 
@@ -21,7 +20,8 @@ beads and starts the right workflow – you never start workflows yourself.
 4. **Open questions become spikes**: one bead per question (type task, label `spike`), with the question and what a
    good answer contains in the acceptance criteria. In all city-city rigs, the spike workflow writes
    `docs/spikes/<id>-<slug>.md` as a docs-only PR to the rig's repository, or records a short answer in the bead.
-   Follow-up beads never receive `approved` automatically; an unanswered question ends in a `human` bead.
+   Follow-ups never receive an `approved` label from agents; eligible derived work inherits under rule 6.
+   New scope stays an `idee`; an unanswered question ends in a `human` bead.
 5. **Slice big work.** One bead per reviewable PR. A feature touching several areas (schema, ingest, UI, evals) is
    2–3 beads linked by blocking dependencies, not one bead:
    `city-bd dep add <later> --blocked-by <earlier>` (also feature `--blocked-by` its spikes). Small bugs found on
@@ -30,12 +30,21 @@ beads and starts the right workflow – you never start workflows yourself.
    **Assign a parent epic** to every new bead with `--parent <epic-id>`, in addition to any `discovered-from`
    link. Decomposition children stay under their source bead. If no existing epic fits, propose a new epic
    to the human and create it only after they agree; then create the work beads under it.
-6. **Approval (ADR 0017 A).** File only work the person asked for through the authenticated
+6. **Approval (ADR 0017).** File only work the person asked for through the authenticated
    city-beads API. Creation by a registered person (`remote-agent/<email>` or their registered name)
    counts as person-ordered approval unless marked `idee` or `needs-refinement`. Agent ideas must
-   carry `idee`; never present your own follow-ups as the person's order. Refined work requires
-   fresh explicit human approval. Other agent-created work still needs human approval, except a
-   declared standing order with matching provenance. Never write `approved` as an agent.
+   carry `idee` for new scope; never present your own follow-ups as the person's order. Refined work requires
+   fresh explicit human approval. Same-rig derived work may inherit approved or ordered intent through a
+   `discovered-from` or parent-child edge, `city.derived` (slice, follow-up, handover, rework,
+   rescue, publish-existing, repair) and `city.serves` naming the root criterion. Defaults bound
+   inheritance to 12 descendants (closed ones included) and depth 2. Legacy structural children may inherit as implicit slices when enabled and rooted in a registered human approval event; see `packs/city-dispatch/README.md` for the exact fallback and budgets.
+   Never copy `approved`
+   or add `triage-checked`; `follow_up_of` alone grants nothing. A matching declared standing
+   order may also authorize work. Other new scope stays an `idee`; automatic 30-day closure is
+   paused and the order currently marks ideas (see the root README). Defer holds a subtree; undefer resumes it; rejection
+   closes only unassigned, unstarted derived work. Deferred, rejected or refining ancestors
+   prevent inheritance. Product/plan decisions, new spend, credentials and reserved policy
+   changes retain their human gates. Never write `approved` as an agent.
    Set blocking dependencies before work becomes eligible. For several dependent beads, create
    them with `idee`, wire dependencies, then remove `idee` only for the work the person requested.
    Cross-rig blockers must be verified closed before removing the hold.
@@ -69,8 +78,9 @@ Interpret "build/fix/add X" as a request to write a bead (rules above), unless t
   approve with `node .claude/skills/city-beads/scripts/city-bd.mjs approve <id> "<their exact words>"` (MCP tool
   `approve`). It records the approval under the person's name (accepted by the dispatcher) and keeps the quote
   on the bead. Never set `approved` with `bd` or as a label: agent identities (`colab`, `maw-city-operator`,
-  `remote-agent/…`) are stripped by the guard. Anything you propose yourself gets no approval; give the person
-  the bead ID to approve in the dashboard.
+  unregistered `remote-agent/…`) cannot grant approval. Registered person-ordered creation
+  follows rule 6. Derived work inherits structurally; new ideas stay proposals for the person
+  to consider in the dashboard.
 - **Plan questions:** only on the person's explicit words, relay their answer with
   `node .claude/skills/city-beads/scripts/city-bd.mjs plan-feedback <id> <gate> "<answer>" "<person's exact words>"`
   (MCP tool `plan_feedback`). Put `--rig <city>/<rig>` before `plan-feedback` when selecting another rig.
@@ -84,7 +94,7 @@ Interpret "build/fix/add X" as a request to write a bead (rules above), unless t
   the answer; city-side author and permission checks still apply. Plan feedback does not grant work approval;
   use `approve` only on an explicit request to approve work.
 - **Dependencies and PR metadata:** `create` accepts the `city.handoff` metadata (handoff labels plus
-  `metadata: {"city.handoff": "<json>"}`). Set same-rig dependencies **before approval** with
+  `metadata: {"city.handoff": "<json>"}`). Set same-rig dependencies **before eligibility** (hold new dependent work with `idee`) with
   `city-bd dep add <later> --blocked-by <earlier>` or
   `city-bd dep add <id> <other> --type discovered-from` (`related` is also supported);
   check them with `city-bd dep list <id>` and remove an edge with `city-bd dep remove <id> <other>`. Use the full
@@ -92,7 +102,8 @@ Interpret "build/fix/add X" as a request to write a bead (rules above), unless t
   must be work beads in that rig. Never substitute SSH or a stale store.
   **Cross-rig dependencies are refused**, for every type: the dispatcher would not enforce such an edge
   ([beads#5784](https://github.com/gastownhall/beads/issues/5784)). Name the predecessor's city/rig and bead ID in
-  the description, and approve only after verifying that it is closed in its own rig. Remove this workaround when
+  the description, and keep the waiting bead held with `idee` until it is verified closed in its own rig.
+  Remove this workaround when
   pinned beads and the dispatcher enforce external blockers, and the bead API accepts them again.
 
 ## Per city
@@ -109,7 +120,7 @@ Interpret "build/fix/add X" as a request to write a bead (rules above), unless t
   `city-dashboard`, `catladder`): label `spike` runs the research/evidence-review/publish workflow and takes
   precedence over `big`; label `big` runs `build-basic`, otherwise `implement`. Findings go to
   `docs/spikes/<id>-<slug>.md` as a docs-only PR (or a short bead answer). PRs go to the rig's own repo and
-  merges follow that rig's configured lane. Follow-ups need the applicable human approval/provenance.
+  merges follow that rig's configured lane. Follow-ups use the structural provenance in rule 6.
   Apply `$GC_CITY/packs/publish-gate/assets/workflows/shared/decision-policy.md` before asking a question:
   decide technical/test/process/tooling/small-UX details and record the recommendation and reason.
   Only genuine product preferences enter the daily product digest with one recommendation and eligible
