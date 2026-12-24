@@ -62,7 +62,22 @@ An HTTP 429 or 503 includes a retry interval; wait before another request.
 
 ## Filing work
 
-Create or comment only within the user's requested task. Preview the proposed
+Create or comment only within the user's requested task. Under ADR 0017 A,
+creation through the authenticated API by a registered person counts as approval
+unless labelled `idee` or `needs-refinement`. File only what the person asked for;
+label new scope you propose `idee`. Same-rig derived work serving existing criteria
+may inherit through a `discovered-from` or parent-child edge plus `city.derived`
+(slice, follow-up, handover, rework, rescue, publish-existing, repair) and
+`city.serves` naming the root criterion. Defaults allow 12 descendants, including
+closed ones, and depth 2; deferred, rejected or refining ancestors stop inheritance.
+Legacy structural children may inherit as implicit slices when enabled and rooted in a registered human approval event; see `packs/city-dispatch/README.md` in the city configuration repository for the exact fallback and budgets.
+Never copy `approved` or add `triage-checked`. Standing orders require all declared
+provenance checks; `requested_by` and handoff metadata grant no authority.
+Defer holds a subtree; undefer resumes it; rejection closes only unassigned,
+unstarted derived work. Automatic 30-day proposal closure is paused; ideas are currently marked `idee`
+(see the city configuration repository's README). Product/plan decisions, spend and reserved changes retain
+human gates. Refined beads need fresh explicit approval. For dependent work, create with `idee`, add all blocking
+edges, then remove `idee` only for requested work. Preview the proposed
 content in the conversation when that is needed for the user's decision. The
 explicit CLI command or MCP tool call submits it; writes are never retried
 automatically. After an uncertain result, inspect the bead before retrying.
@@ -98,8 +113,8 @@ All IDs are authorized before any close; a later failure reports applied, failed
 and pending IDs. Inspect the failed bead before retrying because its result may
 be unknown. Approval rules and other edits are unchanged.
 
-**Dependencies:** set them before approval, so an approved bead does not start before
-its prerequisite is done:
+**Dependencies:** create dependent work with `idee`, wire its blockers, then remove
+the hold only for requested work, so person-ordered creation cannot start it early:
 
 ```bash
 node "$CITY_BD" dep add <later> --blocked-by <earlier>          # <later> waits for <earlier>
@@ -114,7 +129,7 @@ same rig (`--rig` of the waiting bead) and you need edit permission there. Refus
 self-dependencies, cycles, workflow roots, steps, specs, convoys and cross-rig edges
 (bd would store those as external edges that the dispatcher does not enforce,
 gastownhall/beads#5784): for a blocker in another rig, name its city/rig and ID in
-the description and leave the waiting bead unapproved until the blocker is closed.
+the description and keep the waiting bead held with `idee` until the blocker is verified closed.
 
 **Approval:** only when the person explicitly asks for it in this session (e.g.
 "ja, freigeben", "let the city do it"), run `approve <id> <their exact words>`
