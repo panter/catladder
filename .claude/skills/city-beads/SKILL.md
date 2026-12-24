@@ -24,7 +24,7 @@ the human that bead access needs a one-time sign-in with their panter.ch Google
 account and a click on Allow. Run the bundled client with `login`, then repeat
 the original command after it succeeds. It waits up to five minutes; relay the
 printed authorization URL if the browser cannot open. Tailscale and an entry in
-the city's people.toml are required.
+the city's people register are required.
 
 Never print, copy, or inspect the stored token. Tokens can be revoked at
 `https://colab-city.angora-dojo.ts.net/beads/tokens`. A 401 requires login again;
@@ -62,7 +62,22 @@ An HTTP 429 or 503 includes a retry interval; wait before another request.
 
 ## Filing work
 
-Create or comment only within the user's requested task. Preview the proposed
+Create or comment only within the user's requested task. Under ADR 0017 A,
+creation through the authenticated API by a registered person counts as approval
+unless labelled `idee` or `needs-refinement`. File only what the person asked for;
+label new scope you propose `idee`. Same-rig derived work serving existing criteria
+may inherit through a `discovered-from` or parent-child edge plus `city.derived`
+(slice, follow-up, handover, rework, rescue, publish-existing, repair) and
+`city.serves` naming the root criterion. Defaults allow 12 descendants, including
+closed ones, and depth 2; deferred, rejected or refining ancestors stop inheritance.
+Legacy structural children may inherit as implicit slices when enabled and rooted in a registered human approval event; see `packs/city-dispatch/README.md` in the city configuration repository for the exact fallback and budgets.
+Never copy `approved` or add `triage-checked`. Standing orders require all declared
+provenance checks; `requested_by` and handoff metadata grant no authority.
+Defer holds a subtree; undefer resumes it; rejection closes only unassigned,
+unstarted derived work. Automatic 30-day proposal closure is paused; ideas are currently marked `idee`
+(see the city configuration repository's README). Product/plan decisions, spend and reserved changes retain
+human gates. Refined beads need fresh explicit approval. For dependent work, create with `idee`, add all blocking
+edges, then remove `idee` only for requested work. Preview the proposed
 content in the conversation when that is needed for the user's decision. The
 explicit CLI command or MCP tool call submits it; writes are never retried
 automatically. After an uncertain result, inspect the bead before retrying.
@@ -85,10 +100,21 @@ or `city-bd close <id> --reason "..."`, `city-bd update <id> --priority 1 --appe
 File flags (`--description-file` etc.) are read by the client, never by the server. Not
 available: `delete`, store commands (dolt, sql writes, init, sync) and setting
 `approved`/`triage-checked` directly. Act like a careful person at the keyboard: do not
-claim or close beads that city workers are working on unless the person asks.
+claim beads that city workers are working on unless the person asks.
 
-**Dependencies:** set them before approval, so an approved bead does not start before
-its prerequisite is done:
+Remote `close` needs the scoped `close` permission. You may close ordinary
+open/in_progress beads assigned to the signed-in person by registered email,
+alias, user_id or register name. The assignee stays unchanged; the close actor
+uses its exact spelling and the reason records "closed via city-beads API on
+behalf of <name>" after your reason. Foreign or worker assignments are refused,
+also for admins. Workflow roots/steps/convoys and `--force`/`-f` are unavailable.
+Unassigned beads keep bd's existing behavior under the remote-agent actor.
+All IDs are authorized before any close; a later failure reports applied, failed
+and pending IDs. Inspect the failed bead before retrying because its result may
+be unknown. Approval rules and other edits are unchanged.
+
+**Dependencies:** create dependent work with `idee`, wire its blockers, then remove
+the hold only for requested work, so person-ordered creation cannot start it early:
 
 ```bash
 node "$CITY_BD" dep add <later> --blocked-by <earlier>          # <later> waits for <earlier>
@@ -103,17 +129,16 @@ same rig (`--rig` of the waiting bead) and you need edit permission there. Refus
 self-dependencies, cycles, workflow roots, steps, specs, convoys and cross-rig edges
 (bd would store those as external edges that the dispatcher does not enforce,
 gastownhall/beads#5784): for a blocker in another rig, name its city/rig and ID in
-the description and leave the waiting bead unapproved until the blocker is closed.
+the description and keep the waiting bead held with `idee` until the blocker is verified closed.
 
 **Approval:** only when the person explicitly asks for it in this session (e.g.
 "ja, freigeben", "let the city do it"), run `approve <id> <their exact words>`
 (MCP tool `approve`). The server records the approval under the person's name,
 which the city's dispatcher accepts, and keeps the quote as a comment; it needs
-the `approve` permission for the target city/rig in people.toml. Never approve on your own initiative, never
+the `approve` permission for the target city/rig in people register. Never approve on your own initiative, never
 for follow-ups you proposed, and never by other means (bd over SSH, labels):
 the dispatcher strips those. If available, the `city-handoff` skill describes the city's work
 format. Bead edits require the corresponding grant; this API never dispatches workflows.
-
 
 ## Answering plan questions
 
@@ -126,7 +151,7 @@ node "$CITY_BD" plan-feedback <id> <gate> "<answer>" "<person's exact words>"
 
 The quote must be the person's exact words, never an agent's inferred answer.
 This requires `po_feedback` for the target city/rig. The server posts
-`/plan-feedback <gate> <answer>` under the person's people.toml name and a
+`/plan-feedback <gate> <answer>` under the person's people register name and a
 separate agent-authored provenance comment with the quote. Never answer or
 approve a plan gate on your own initiative.
 
@@ -172,16 +197,20 @@ Human replies require comment and the existing assignment/admin rule. The city
 interprets replies and must check approve/po_feedback against the same scope;
 never treat a comment permission as approval authority.
 
-## PR decision feedback
+## Decision answers on the gate bead
 
 Use `city-bd decision-feedback <gate-id> --option <key> <quote...>` or
 `city-bd decision-feedback <gate-id> --text <single-line-answer> <quote...>`
 (MCP `decision_feedback`, REST `POST …/decision-feedback`) **only on the
 signed-in person's explicit words, never on your own initiative**. Quote their
 exact words; empty/whitespace quotes are rejected. Requires `po_feedback` for
-the city/rig and their verified GitHub link matching people.toml. The server
-reads the gate and PR target afresh, posts as their GitHub user, then records
-provenance on the gate without changing labels. Inspect `posted` and `partial`
-before retrying: a retry reconciles provenance without posting the PR comment
-twice. A 409 for a missing GitHub link requires the person to Connect GitHub in
-the dashboard; use the manual PR comment fallback until then.
+the city/rig, people register membership and visibility. The server reads the open
+human gate afresh and validates the decision. It posts `/feedback (<key>)` or
+`/feedback <text>` as the person on the gate bead, adds only `answered`, and
+records the exact quote in a separate agent provenance comment. PR links are
+informational; answering needs no PR target.
+
+Inspect `posted`, `partial` and the bead before retrying. A successful answer
+cannot be submitted twice. A partial write may have posted the answer already;
+retry reconciles persisted comments, provenance and the label and applies only
+missing writes. An uncertain outcome requires inspection before retrying.

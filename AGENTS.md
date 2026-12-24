@@ -159,10 +159,15 @@ For city-city work, put `--rig maw-city/<rig>` before the subcommand; rigs are
 `city`, `zue-city`, `evermore-city`, `lumen-city`, `city-dashboard`, `catladder`.
 Link the triggering bead's ID and city/rig in the description. Set same-rig
 dependencies with `dep add <later> --blocked-by <earlier>` (or `--type discovered-from`)
-before approval. Cross-rig dependencies are refused (beads#5784): name the predecessor's
-city/rig and ID in the description and approve only after verifying it closed in its rig.
+before eligibility (hold dependent creations with `idee`). Cross-rig dependencies are refused (beads#5784): name the predecessor's
+city/rig and ID in the description and release the hold only after verifying it closed in its rig.
 Urgent notices use `mail "<subject>" "<text>"`; work requests need beads.
-Only approve when the person explicitly requests it, using `city-bd approve`
+Requested API creations by registered people are person-ordered unless labelled
+`idee` or `needs-refinement`; file only requested work. Same-rig derived work may
+inherit through structural provenance, `city.derived` and `city.serves` under the
+dispatcher's budgets. New agent scope stays an `idee` proposal. Refinement needs
+fresh human approval; defer holds a subtree. Only explicitly approve existing
+work when the person requests it, using `city-bd approve`
 with their exact words; never add the `approved` label as an agent.
 
 Local checkouts are Git checkouts only: never run `bd` or `gc` there to file work.
