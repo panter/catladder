@@ -5,6 +5,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import type { ComponentContext } from "@catladder/pipeline";
 import {
+  getLabels,
   getLocalAccessRunJobs,
   getRunJobRefusal,
   RUN_JOB_LABEL,
@@ -34,7 +35,7 @@ export type LocalAccessJob = {
 const escapeRegex = (text: string) =>
   text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Only names and the safety label are read, never job env values. */
+/** Only names and labels are read, never job env values. */
 export const inspectLocalAccessJobs = async (
   context: ComponentContext,
   projectId: string,
@@ -67,11 +68,13 @@ export const inspectLocalAccessJobs = async (
     context.env,
     context.name,
   );
+  const componentLabel = getLabels(context)["component-name"];
   return Promise.all(
     rows.flatMap((row) => {
       const name = row.metadata?.name?.split("/").pop() ?? "";
       const match = name.match(pattern);
-      if (!match) return [];
+      if (!match || row.metadata.labels?.["component-name"] !== componentLabel)
+        return [];
       return [
         (async () => {
           const policy = JSON.parse(

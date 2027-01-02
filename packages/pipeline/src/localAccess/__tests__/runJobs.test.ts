@@ -48,6 +48,10 @@ const context = (config: Config, env = "dev") =>
 describe("runJobs validation and refusal", () => {
   it("rejects prod runJobs during pipeline generation even for a dev trigger", async () => {
     const config = runJobConfig();
+    for (const environment of Object.values(config.environments!)) {
+      if (environment && environment.localAccess?.gcp)
+        delete environment.localAccess.gcp.runJobs;
+    }
     config.environments!.prod = {
       localAccess: { gcp: { presets: ["logs"], runJobs: { web: ["seed"] } } },
     };

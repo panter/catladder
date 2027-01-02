@@ -223,7 +223,9 @@ Cloud SQL rights. Cloud SQL reset jobs remain refused until Secret Manager
 Only the job-level roles/run.invoker binding grants reruns; presets and
 allowAnyRole never imply them. Custom roles via allowAnyRole remain outside
 these guarantees. Setup grants only deployed jobs labelled secret-free; deploy
-before setup can grant an old job. Deploy revokes undeclared bindings before
+before setup can grant an old job. Setup and doctor identify a component’s jobs
+by both their name prefix and the deployed `component-name` label (including
+`meta.labels` overrides), so overlapping component names keep their own access. Deploy revokes undeclared bindings before
 updating jobs and grants declared jobs afterward, before preDeploy. Setup also
 reconciles existing review instances; doctor reports drift without requiring a
 review app to exist. Undeclared jobs lose their secret-free label on deploy

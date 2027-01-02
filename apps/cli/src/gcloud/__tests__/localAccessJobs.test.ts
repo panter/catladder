@@ -36,7 +36,12 @@ const name = "acme-app-dev-web-seed";
 beforeEach(async () => {
   state.calls = [];
   state.rows = [
-    { metadata: { name, labels: { "catladder-run-job": "secret-free" } } },
+    {
+      metadata: {
+        name,
+        labels: { "component-name": "web", "catladder-run-job": "secret-free" },
+      },
+    },
   ];
   state.policies = {};
   state.writes = [];
@@ -85,7 +90,7 @@ describe("local access job reconciliation", () => {
     ]);
   });
   it("never grants to an unlabelled job", async () => {
-    delete state.rows[0].metadata.labels;
+    delete state.rows[0].metadata.labels["catladder-run-job"];
     const log = vi.fn();
     await syncLocalAccessJobs(context, "p", true, log);
     expect(state.calls.some((a) => a.includes("add-iam-policy-binding"))).toBe(
@@ -149,6 +154,65 @@ describe("local access job reconciliation", () => {
       state.calls.some((args) => args.includes("add-iam-policy-binding")),
     ).toBe(false);
   });
+  it("keeps sibling jobs out of setup reconciliation and doctor inspection", async () => {
+    context.name = "api";
+    context.fullConfig.components.api = context.fullConfig.components.web;
+    (context.fullConfig.environments!.dev as any).localAccess.gcp.runJobs = {
+      api: ["seed"],
+    };
+    const own = "acme-app-dev-api-seed";
+    const sibling = "acme-app-dev-api-worker-migrate";
+    state.rows = [
+      {
+        metadata: {
+          name: own,
+          labels: {
+            "component-name": "api",
+            "catladder-run-job": "secret-free",
+          },
+        },
+      },
+      {
+        metadata: {
+          name: sibling,
+          labels: {
+            "component-name": "api-worker",
+            "catladder-run-job": "secret-free",
+          },
+        },
+      },
+    ];
+    // Doctor uses this same inspection; it must not report the sibling as undeclared.
+    expect(
+      (await inspectLocalAccessJobs(context, "p")).map((j) => j.name),
+    ).toEqual([own]);
+    await syncLocalAccessJobs(context, "p", true, vi.fn());
+    expect(state.calls.some((args) => args.includes(sibling))).toBe(false);
+    expect(
+      state.calls.some(
+        (args) => args[2] === "add-iam-policy-binding" && args[3] === own,
+      ),
+    ).toBe(true);
+  });
+  it("keeps hyphenated own job names and matches the deployed component label override", async () => {
+    context.fullConfig.meta = { labels: { "component-name": "custom-owner" } };
+    const own = "acme-app-dev-web-admin-seed";
+    state.rows = [
+      { metadata: { name: own, labels: { "component-name": "custom-owner" } } },
+    ];
+    expect(
+      (await inspectLocalAccessJobs(context, "p")).map((j) => j.jobName),
+    ).toEqual(["admin-seed"]);
+    state.rows[0].metadata.labels["component-name"] = "web";
+    expect(await inspectLocalAccessJobs(context, "p")).toEqual([]);
+  });
+  it("uses the same sanitized component label as deploy", async () => {
+    context.name = "Web";
+    state.rows = [{ metadata: { name, labels: { "component-name": "web" } } }];
+    expect(
+      (await inspectLocalAccessJobs(context, "p")).map((j) => j.name),
+    ).toEqual([name]);
+  });
   it("recognizes review instances and ignores other components", async () => {
     context.env = "review";
     context.environment.envType = "review";
@@ -157,7 +221,14 @@ describe("local access job reconciliation", () => {
       "acme-app-review-pr112-web-seed",
       "acme-app-review-mr2-web-old",
       "acme-app-review-pr112-other-seed",
-    ].map((name) => ({ metadata: { name } }));
+    ].map((name) => ({
+      metadata: {
+        name,
+        labels: {
+          "component-name": name.includes("-other-") ? "other" : "web",
+        },
+      },
+    }));
     expect(
       (await inspectLocalAccessJobs(context, "p")).map((j) => j.name),
     ).toEqual([
