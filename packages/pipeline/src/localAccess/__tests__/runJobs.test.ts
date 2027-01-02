@@ -1,5 +1,5 @@
 import { execFileSync } from "child_process";
-import { mkdtempSync, rmSync } from "fs";
+import { mkdtempSync, rmSync, symlinkSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { describe, expect, it } from "vitest";
@@ -11,6 +11,7 @@ import {
   getDeleteJobsScripts,
 } from "../../deploy/cloudRun/createJobs/cloudRunJobs";
 import { getLocalAccessGcpRoles } from "..";
+import { createAllJobs } from "../../pipeline/createAllJobs";
 
 export const runJobConfig = (): Config =>
   ({
@@ -45,6 +46,15 @@ const context = (config: Config, env = "dev") =>
   createComponentContext({ config, env, componentName: "web" });
 
 describe("runJobs validation and refusal", () => {
+  it("rejects prod runJobs during pipeline generation even for a dev trigger", async () => {
+    const config = runJobConfig();
+    config.environments!.prod = {
+      localAccess: { gcp: { presets: ["logs"], runJobs: { web: ["seed"] } } },
+    };
+    await expect(
+      createAllJobs({ config, trigger: "mainBranch", pipelineType: "gitlab" }),
+    ).rejects.toThrow(/dev\/review/);
+  });
   it.each(["stage", "prod", "local", "custom"])(
     "rejects %s declarations",
     (env) => {
@@ -157,14 +167,20 @@ describe("runJobs validation and refusal", () => {
     expect(scripts[0].indexOf("add-iam-policy-binding")).toBeGreaterThan(
       scripts[0].indexOf("jobs update"),
     );
-    expect(scripts[0]).toContain("--role='roles/run.invoker' --condition=None");
+    expect(scripts[0]).toContain("--role='roles/run.invoker'");
+    expect(scripts[0]).not.toContain("--condition");
     expect(scripts[0]).not.toMatch(
       /gcloud projects .*iam-policy-binding|roles\/cloudsql|roles\/iam/,
     );
-    expect(scripts[0].indexOf("set-iam-policy")).toBeLessThan(
+    expect(scripts[0].indexOf("remove-iam-policy-binding")).toBeLessThan(
       scripts[0].indexOf("jobs update"),
     );
     expect(scripts[1]).not.toContain("catladder-run-job=secret-free");
+    expect(scripts[1]).toMatch(
+      /jobs update .*--remove-labels=catladder-run-job/,
+    );
+    expect(scripts[1]).not.toMatch(/jobs create .*--remove-labels/);
+    expect(scripts[0]).not.toContain("--remove-labels");
     expect(getDeleteJobsScripts(ctx).join("\n")).toContain("jobs delete");
     expect(getLocalAccessGcpRoles(ctx.fullConfig, "dev")).toEqual([
       "roles/logging.viewer",
@@ -174,11 +190,36 @@ describe("runJobs validation and refusal", () => {
     const config = runJobConfig();
     delete (config.environments!.dev as any).localAccess.gcp.runJobs;
     const script = getJobCreateScripts(await context(config)).join("\n");
-    expect(script).toContain("set-iam-policy");
+    expect(script).toContain("remove-iam-policy-binding");
     expect(script).not.toContain("add-iam-policy-binding");
     delete config.environments;
     const plain = getJobCreateScripts(await context(config)).join("\n");
     expect(plain).not.toMatch(/local-access|iam-policy|catladder-run-job/);
+  });
+  it("clears the label when a previously declared job gains secrets", async () => {
+    const config = runJobConfig();
+    expect(getJobCreateScripts(await context(config))[0]).toContain(
+      "catladder-run-job=secret-free",
+    );
+    delete (config.environments!.dev as any).localAccess.gcp.runJobs;
+    config.components.web.vars = { secret: ["TOKEN"] };
+    const script = getJobCreateScripts(await context(config))[0];
+    expect(script).toMatch(/jobs update .*--remove-labels=catladder-run-job/);
+    expect(script).not.toContain("add-iam-policy-binding");
+  });
+  it("uses lowercase discovery for orphan revocation after all jobs for a mixed-case customer are removed", async () => {
+    const config = runJobConfig();
+    config.customerName = "Acme";
+    (config.components.web.deploy as any).jobs = {};
+    delete (config.environments!.dev as any).localAccess.gcp.runJobs;
+    const ctx = await createComponentContext({
+      config,
+      env: "dev",
+      componentName: "web",
+    });
+    const script = getJobCreateScripts(ctx).join("\n");
+    expect(script).toContain("metadata.name ~ dev.*web");
+    expect(script).toContain('"acme-app-dev-web-"*');
   });
 });
 
@@ -202,7 +243,7 @@ it("restores the deployment target after revoking orphaned jobs, even after the 
   (ctx.deploy!.config as any).jobs = {};
   delete (ctx.fullConfig.environments!.dev as any).localAccess.gcp.runJobs;
   const removed = getJobCreateScripts(ctx).join("\n");
-  expect(removed).toContain("set-iam-policy");
+  expect(removed).toContain("remove-iam-policy-binding");
   expect(removed).not.toMatch(/jobs (create|update)/);
 });
 
@@ -212,7 +253,8 @@ it("executes generated deploy commands against the intended jobs and fails close
   const fake = `gcloud() {
     case "$3" in
       list) printf '%s\\n' acme-app-dev-web-seed acme-app-dev-web-other acme-app-dev-web-orphan ;;
-      get-iam-policy) [ "$FAIL_POLICY" = yes ] && return 1; echo '{"bindings":[]}' ;;
+      get-iam-policy) [ "$FAIL_POLICY" = yes ] && return 1; echo 'roles/run.invoker' ;;
+      remove-iam-policy-binding) echo "revoked:$4" >&2 ;;
       update) echo "updated:$4" ;;
     esac
     return 0
@@ -220,18 +262,21 @@ it("executes generated deploy commands against the intended jobs and fails close
   `;
   const dir = mkdtempSync(join(tmpdir(), "run-job-script-test-"));
   try {
-    const output = execFileSync("bash", ["-c", fake + commands], {
+    // Only grep is available: jq must not be a hidden deploy dependency.
+    symlinkSync("/usr/bin/grep", join(dir, "grep"));
+    const output = execFileSync("/bin/bash", ["-c", fake + commands], {
       cwd: dir,
       encoding: "utf8",
+      env: { ...process.env, PATH: dir },
     });
     expect(output.trim().split("\n")).toEqual([
       "updated:acme-app-dev-web-seed",
       "updated:acme-app-dev-web-other",
     ]);
     expect(() =>
-      execFileSync("bash", ["-c", fake + commands], {
+      execFileSync("/bin/bash", ["-c", fake + commands], {
         cwd: dir,
-        env: { ...process.env, FAIL_POLICY: "yes" },
+        env: { ...process.env, PATH: dir, FAIL_POLICY: "yes" },
         stdio: "pipe",
       }),
     ).toThrow();

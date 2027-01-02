@@ -3,6 +3,7 @@ vi.mock("../../../../../../gcloud/localAccessJobs", () => ({
   inspectLocalAccessJobs: vi.fn(async () => []),
 }));
 import type { ComponentContext, Config } from "@catladder/pipeline";
+import { createComponentContext } from "@catladder/pipeline";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = { exists: true, keys: ["k1"] as string[] };
@@ -39,6 +40,7 @@ const run = async (
   cfg: Config,
   bound: string[] = ["roles/logging.viewer"],
   conditional: string[] = [],
+  ctx = context,
 ) => {
   const out: string[] = [];
   const report = {
@@ -51,7 +53,7 @@ const run = async (
     getUnconditionalRolesOfMember: async () => bound,
     getConditionalRolesOfMember: async () => conditional,
   } as any;
-  await checkLocalAccess(report, cfg, [context], inspector);
+  await checkLocalAccess(report, cfg, [ctx], inspector);
   return out;
 };
 
@@ -62,6 +64,56 @@ beforeEach(() => {
 });
 
 describe("checkLocalAccess", () => {
+  const jobConfig = (env: string) =>
+    config({
+      store: { gcloudProjects: { p: { projectNumber: "123" } } },
+      environments: {
+        [env]: {
+          localAccess: {
+            gcp: { presets: ["logs"], runJobs: { web: ["seed"] } },
+          },
+        },
+      },
+      components: {
+        web: {
+          dir: ".",
+          build: false,
+          deploy: {
+            ...cloudRun,
+            type: "google-cloudrun",
+            jobs: { seed: { command: "true" } },
+          },
+        },
+      },
+    });
+  it.each(["dev", "review"])(
+    "handles an absent declared %s job",
+    async (env) => {
+      const cfg = jobConfig(env);
+      const ctx = await createComponentContext({
+        config: cfg,
+        env,
+        componentName: "web",
+      });
+      const out = (await run(cfg, ["roles/logging.viewer"], [], ctx)).join(
+        "\n",
+      );
+      if (env === "review") expect(out).not.toMatch(/fail:/);
+      else expect(out).toMatch(/fail:.*declared job seed needs a deploy/);
+    },
+  );
+  it("reports a refused secret-bearing job declaration", async () => {
+    const cfg = jobConfig("dev");
+    cfg.components.web.vars = { secret: ["TOKEN"] };
+    const ctx = await createComponentContext({
+      config: cfg,
+      env: "dev",
+      componentName: "web",
+    });
+    expect((await run(cfg, [], [], ctx)).join("\n")).toMatch(
+      /fail:.*refused seed:.*secret env/,
+    );
+  });
   it("is silent without a declaration and without an account", async () => {
     state.exists = false;
     expect(await run(config({ localAccess: undefined }))).toEqual([]);

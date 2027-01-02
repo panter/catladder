@@ -61,7 +61,7 @@ export const inspectLocalAccessJobs = async (
     "-" +
     escapeRegex(context.name) +
     "-";
-  const pattern = new RegExp(`^${prefix}([a-z0-9][a-z0-9-]*)$`);
+  const pattern = new RegExp(`^${prefix.toLowerCase()}([a-z0-9][a-z0-9-]*)$`);
   const declared = getLocalAccessRunJobs(
     context.fullConfig,
     context.env,
@@ -170,7 +170,16 @@ export const syncLocalAccessJobs = async (
         ...args,
         `--member=${member}`,
         `--role=${RUN_JOB_ROLE}`,
-        "--condition=None",
+      ]);
+    }
+    if (job.labeled && (!job.declared || job.refusal || invalid)) {
+      await run([
+        "run",
+        "jobs",
+        "update",
+        job.name,
+        ...args,
+        `--remove-labels=${RUN_JOB_LABEL}`,
       ]);
     }
     if (enabled && job.declared && !job.labeled)

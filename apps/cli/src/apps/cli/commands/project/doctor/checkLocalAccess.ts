@@ -79,6 +79,7 @@ export const checkLocalAccess = async (
     return {
       label,
       env: context.env,
+      review: context.environment?.envType === "review",
       componentName: context.name,
       declared,
       fullIdentifier,
@@ -133,7 +134,10 @@ export const checkLocalAccess = async (
         result.env,
         result.componentName,
       )) {
-        if (!result.jobs.some((job) => job.jobName === declaredJob))
+        if (
+          !result.review &&
+          !result.jobs.some((job) => job.jobName === declaredJob)
+        )
           report.fail(
             `${label}: declared job ${declaredJob} needs a deploy`,
             heal,

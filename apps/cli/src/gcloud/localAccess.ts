@@ -165,12 +165,13 @@ export const syncLocalAccessServiceAccount = async (
   );
   const exists = await accountExists(fullIdentifier);
 
-  await syncLocalAccessJobs(
-    context,
-    projectId,
-    exists && roles.length > 0,
-    io.log.bind(io),
-  );
+  if (exists)
+    await syncLocalAccessJobs(
+      context,
+      projectId,
+      roles.length > 0,
+      io.log.bind(io),
+    );
 
   if (roles.length === 0) {
     if (exists) {

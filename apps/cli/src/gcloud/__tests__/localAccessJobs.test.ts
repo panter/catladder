@@ -82,7 +82,6 @@ describe("local access job reconciliation", () => {
       "--region=r",
       `--member=${member}`,
       "--role=roles/run.invoker",
-      "--condition=None",
     ]);
   });
   it("never grants to an unlabelled job", async () => {
@@ -124,6 +123,31 @@ describe("local access job reconciliation", () => {
       syncLocalAccessJobs(context, "p", true, vi.fn()),
     ).rejects.toThrow(/refused/);
     expect(state.writes[0].bindings).toEqual([]);
+    expect(state.calls.at(-1)).toEqual([
+      "run",
+      "jobs",
+      "update",
+      name,
+      "--project=p",
+      "--region=r",
+      "--remove-labels=catladder-run-job",
+    ]);
+  });
+  it("revokes and removes the safety label after a mixed-case project's declaration is removed", async () => {
+    context.fullConfig.customerName = "Acme";
+    context.fullConfig.appName = "App";
+    member = `serviceAccount:${getLocalAccessServiceAccountNames(context, "p").fullIdentifier}`;
+    delete (context.fullConfig.environments!.dev as any).localAccess.gcp
+      .runJobs;
+    state.policies[name] = {
+      bindings: [{ role: "roles/run.invoker", members: [member] }],
+    };
+    await syncLocalAccessJobs(context, "p", true, vi.fn());
+    expect(state.writes[0].bindings).toEqual([]);
+    expect(state.calls.at(-1)).toContain("--remove-labels=catladder-run-job");
+    expect(
+      state.calls.some((args) => args.includes("add-iam-policy-binding")),
+    ).toBe(false);
   });
   it("recognizes review instances and ignores other components", async () => {
     context.env = "review";

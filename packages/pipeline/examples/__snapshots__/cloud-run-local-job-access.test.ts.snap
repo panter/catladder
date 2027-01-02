@@ -686,11 +686,9 @@ for current_job_name in $exist_job_names; do
   case "$current_job_name" in "pan-jobs-dev-demo-"*) ;; *) continue ;; esac
   if [ "$current_job_name" = "pan-jobs-dev-demo-seed" ]; then continue; fi
   if echo "$exist_job_names" | grep -Fx "$current_job_name" >/dev/null; then
-    gcloud run jobs get-iam-policy "$current_job_name" --project='p' --region='europe-west6' --format=json > .local-access-job-policy.json || exit 1
-    jq -e 'type == "object" and ((.bindings // []) | type == "array")' .local-access-job-policy.json >/dev/null || exit 1
-    if jq -e --arg member 'serviceAccount:local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' '.bindings[]? | select(.role == "roles/run.invoker") | .members[]? | select(. == $member)' .local-access-job-policy.json >/dev/null; then
-      jq --arg member 'serviceAccount:local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' '.bindings |= map(if .role == "roles/run.invoker" then .members -= [$member] else . end) | .bindings |= map(select(.members | length > 0))' .local-access-job-policy.json > .local-access-job-policy-new.json || exit 1
-      gcloud run jobs set-iam-policy "$current_job_name" .local-access-job-policy-new.json --project='p' --region='europe-west6' --quiet >/dev/null || exit 1
+    local_run_roles="$(gcloud run jobs get-iam-policy "$current_job_name" --project='p' --region='europe-west6' --flatten='bindings[].members[]' --filter='bindings.role=roles/run.invoker AND bindings.members=serviceAccount:local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' --format='value(bindings.role)')" || exit 1
+    if [ -n "$local_run_roles" ]; then
+      gcloud run jobs remove-iam-policy-binding "$current_job_name" --project='p' --region='europe-west6' --member='serviceAccount:local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' --role='roles/run.invoker' --quiet >/dev/null || exit 1
     fi
   fi
 done
@@ -701,7 +699,7 @@ else
   gcloud run jobs create "$current_job_name" --command="node,seed-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=dev,env-name=dev,build-type=disabled,catladder-run-job=secret-free,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0
 fi
 if gcloud iam service-accounts describe 'local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' --project='p' --format='value(email)' >/dev/null 2>.local-access-account-error; then
-  gcloud run jobs add-iam-policy-binding "$current_job_name" --project='p' --region='europe-west6' --member='serviceAccount:local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' --role='roles/run.invoker' --condition=None >/dev/null || exit 1
+  gcloud run jobs add-iam-policy-binding "$current_job_name" --project='p' --region='europe-west6' --member='serviceAccount:local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' --role='roles/run.invoker' >/dev/null || exit 1
 elif grep -q 'NOT_FOUND:' .local-access-account-error; then
   echo "Warning: local access account missing; run catladder project setup" >&2
 else
@@ -709,7 +707,7 @@ else
 fi
 current_job_name="pan-jobs-dev-demo-cleanup"
 if echo "$exist_job_names" | grep -Fx "$current_job_name" >/dev/null; then
-  gcloud run jobs update "$current_job_name" --command="node,cleanup-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=dev,env-name=dev,build-type=disabled,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0
+  gcloud run jobs update "$current_job_name" --command="node,cleanup-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=dev,env-name=dev,build-type=disabled,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0 --remove-labels=catladder-run-job
 else
   gcloud run jobs create "$current_job_name" --command="node,cleanup-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=dev,env-name=dev,build-type=disabled,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0
 fi
@@ -829,11 +827,9 @@ for current_job_name in $exist_job_names; do
   case "$current_job_name" in "$(printf %s "pan-jobs-review-$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown")-demo" | awk '{print tolower($0)}')-"*) ;; *) continue ;; esac
   if [ "$current_job_name" = "$(printf %s "pan-jobs-review-$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown")-demo" | awk '{print tolower($0)}')-seed" ]; then continue; fi
   if echo "$exist_job_names" | grep -Fx "$current_job_name" >/dev/null; then
-    gcloud run jobs get-iam-policy "$current_job_name" --project='p' --region='europe-west6' --format=json > .local-access-job-policy.json || exit 1
-    jq -e 'type == "object" and ((.bindings // []) | type == "array")' .local-access-job-policy.json >/dev/null || exit 1
-    if jq -e --arg member 'serviceAccount:local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' '.bindings[]? | select(.role == "roles/run.invoker") | .members[]? | select(. == $member)' .local-access-job-policy.json >/dev/null; then
-      jq --arg member 'serviceAccount:local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' '.bindings |= map(if .role == "roles/run.invoker" then .members -= [$member] else . end) | .bindings |= map(select(.members | length > 0))' .local-access-job-policy.json > .local-access-job-policy-new.json || exit 1
-      gcloud run jobs set-iam-policy "$current_job_name" .local-access-job-policy-new.json --project='p' --region='europe-west6' --quiet >/dev/null || exit 1
+    local_run_roles="$(gcloud run jobs get-iam-policy "$current_job_name" --project='p' --region='europe-west6' --flatten='bindings[].members[]' --filter='bindings.role=roles/run.invoker AND bindings.members=serviceAccount:local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' --format='value(bindings.role)')" || exit 1
+    if [ -n "$local_run_roles" ]; then
+      gcloud run jobs remove-iam-policy-binding "$current_job_name" --project='p' --region='europe-west6' --member='serviceAccount:local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' --role='roles/run.invoker' --quiet >/dev/null || exit 1
     fi
   fi
 done
@@ -844,7 +840,7 @@ else
   gcloud run jobs create "$current_job_name" --command="node,seed-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=review,env-name=review,build-type=disabled,catladder-run-job=secret-free,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0
 fi
 if gcloud iam service-accounts describe 'local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' --project='p' --format='value(email)' >/dev/null 2>.local-access-account-error; then
-  gcloud run jobs add-iam-policy-binding "$current_job_name" --project='p' --region='europe-west6' --member='serviceAccount:local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' --role='roles/run.invoker' --condition=None >/dev/null || exit 1
+  gcloud run jobs add-iam-policy-binding "$current_job_name" --project='p' --region='europe-west6' --member='serviceAccount:local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' --role='roles/run.invoker' >/dev/null || exit 1
 elif grep -q 'NOT_FOUND:' .local-access-account-error; then
   echo "Warning: local access account missing; run catladder project setup" >&2
 else
@@ -852,7 +848,7 @@ else
 fi
 current_job_name="$(printf %s "pan-jobs-review-$([ -n "$CL_PR_NUMBER" ] && echo "pr$CL_PR_NUMBER" || echo "unknown")-demo" | awk '{print tolower($0)}')-cleanup"
 if echo "$exist_job_names" | grep -Fx "$current_job_name" >/dev/null; then
-  gcloud run jobs update "$current_job_name" --command="node,cleanup-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=review,env-name=review,build-type=disabled,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0
+  gcloud run jobs update "$current_job_name" --command="node,cleanup-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=review,env-name=review,build-type=disabled,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0 --remove-labels=catladder-run-job
 else
   gcloud run jobs create "$current_job_name" --command="node,cleanup-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=review,env-name=review,build-type=disabled,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0
 fi
@@ -1419,11 +1415,9 @@ create release:
         case "$current_job_name" in "pan-jobs-dev-demo-"*) ;; *) continue ;; esac
         if [ "$current_job_name" = "pan-jobs-dev-demo-seed" ]; then continue; fi
         if echo "$exist_job_names" | grep -Fx "$current_job_name" >/dev/null; then
-          gcloud run jobs get-iam-policy "$current_job_name" --project='p' --region='europe-west6' --format=json > .local-access-job-policy.json || exit 1
-          jq -e 'type == "object" and ((.bindings // []) | type == "array")' .local-access-job-policy.json >/dev/null || exit 1
-          if jq -e --arg member 'serviceAccount:local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' '.bindings[]? | select(.role == "roles/run.invoker") | .members[]? | select(. == $member)' .local-access-job-policy.json >/dev/null; then
-            jq --arg member 'serviceAccount:local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' '.bindings |= map(if .role == "roles/run.invoker" then .members -= [$member] else . end) | .bindings |= map(select(.members | length > 0))' .local-access-job-policy.json > .local-access-job-policy-new.json || exit 1
-            gcloud run jobs set-iam-policy "$current_job_name" .local-access-job-policy-new.json --project='p' --region='europe-west6' --quiet >/dev/null || exit 1
+          local_run_roles="$(gcloud run jobs get-iam-policy "$current_job_name" --project='p' --region='europe-west6' --flatten='bindings[].members[]' --filter='bindings.role=roles/run.invoker AND bindings.members=serviceAccount:local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' --format='value(bindings.role)')" || exit 1
+          if [ -n "$local_run_roles" ]; then
+            gcloud run jobs remove-iam-policy-binding "$current_job_name" --project='p' --region='europe-west6' --member='serviceAccount:local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' --role='roles/run.invoker' --quiet >/dev/null || exit 1
           fi
         fi
       done
@@ -1434,7 +1428,7 @@ create release:
         gcloud run jobs create "$current_job_name" --command="node,seed-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=dev,env-name=dev,build-type=disabled,catladder-run-job=secret-free,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0
       fi
       if gcloud iam service-accounts describe 'local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' --project='p' --format='value(email)' >/dev/null 2>.local-access-account-error; then
-        gcloud run jobs add-iam-policy-binding "$current_job_name" --project='p' --region='europe-west6' --member='serviceAccount:local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' --role='roles/run.invoker' --condition=None >/dev/null || exit 1
+        gcloud run jobs add-iam-policy-binding "$current_job_name" --project='p' --region='europe-west6' --member='serviceAccount:local-diag-pan-jobs-dev-demo@p.iam.gserviceaccount.com' --role='roles/run.invoker' >/dev/null || exit 1
       elif grep -q 'NOT_FOUND:' .local-access-account-error; then
         echo "Warning: local access account missing; run catladder project setup" >&2
       else
@@ -1443,7 +1437,7 @@ create release:
     - |-
       current_job_name="pan-jobs-dev-demo-cleanup"
       if echo "$exist_job_names" | grep -Fx "$current_job_name" >/dev/null; then
-        gcloud run jobs update "$current_job_name" --command="node,cleanup-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=dev,env-name=dev,build-type=disabled,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0
+        gcloud run jobs update "$current_job_name" --command="node,cleanup-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=dev,env-name=dev,build-type=disabled,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0 --remove-labels=catladder-run-job
       else
         gcloud run jobs create "$current_job_name" --command="node,cleanup-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=dev,env-name=dev,build-type=disabled,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0
       fi
@@ -1592,11 +1586,9 @@ create release:
         case "$current_job_name" in "$(printf %s "pan-jobs-review-$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; })-demo" | awk '{print tolower($0)}')-"*) ;; *) continue ;; esac
         if [ "$current_job_name" = "$(printf %s "pan-jobs-review-$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; })-demo" | awk '{print tolower($0)}')-seed" ]; then continue; fi
         if echo "$exist_job_names" | grep -Fx "$current_job_name" >/dev/null; then
-          gcloud run jobs get-iam-policy "$current_job_name" --project='p' --region='europe-west6' --format=json > .local-access-job-policy.json || exit 1
-          jq -e 'type == "object" and ((.bindings // []) | type == "array")' .local-access-job-policy.json >/dev/null || exit 1
-          if jq -e --arg member 'serviceAccount:local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' '.bindings[]? | select(.role == "roles/run.invoker") | .members[]? | select(. == $member)' .local-access-job-policy.json >/dev/null; then
-            jq --arg member 'serviceAccount:local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' '.bindings |= map(if .role == "roles/run.invoker" then .members -= [$member] else . end) | .bindings |= map(select(.members | length > 0))' .local-access-job-policy.json > .local-access-job-policy-new.json || exit 1
-            gcloud run jobs set-iam-policy "$current_job_name" .local-access-job-policy-new.json --project='p' --region='europe-west6' --quiet >/dev/null || exit 1
+          local_run_roles="$(gcloud run jobs get-iam-policy "$current_job_name" --project='p' --region='europe-west6' --flatten='bindings[].members[]' --filter='bindings.role=roles/run.invoker AND bindings.members=serviceAccount:local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' --format='value(bindings.role)')" || exit 1
+          if [ -n "$local_run_roles" ]; then
+            gcloud run jobs remove-iam-policy-binding "$current_job_name" --project='p' --region='europe-west6' --member='serviceAccount:local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' --role='roles/run.invoker' --quiet >/dev/null || exit 1
           fi
         fi
       done
@@ -1607,7 +1599,7 @@ create release:
         gcloud run jobs create "$current_job_name" --command="node,seed-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=review,env-name=review,build-type=disabled,catladder-run-job=secret-free,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0
       fi
       if gcloud iam service-accounts describe 'local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' --project='p' --format='value(email)' >/dev/null 2>.local-access-account-error; then
-        gcloud run jobs add-iam-policy-binding "$current_job_name" --project='p' --region='europe-west6' --member='serviceAccount:local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' --role='roles/run.invoker' --condition=None >/dev/null || exit 1
+        gcloud run jobs add-iam-policy-binding "$current_job_name" --project='p' --region='europe-west6' --member='serviceAccount:local-diag-e72e662-review-demo@p.iam.gserviceaccount.com' --role='roles/run.invoker' >/dev/null || exit 1
       elif grep -q 'NOT_FOUND:' .local-access-account-error; then
         echo "Warning: local access account missing; run catladder project setup" >&2
       else
@@ -1616,7 +1608,7 @@ create release:
     - |-
       current_job_name="$(printf %s "pan-jobs-review-$([ -n "$CI_MERGE_REQUEST_IID" ] && echo "mr$CI_MERGE_REQUEST_IID" || { [ -n "$CI_COMMIT_REF_SLUG" ] && echo "$CI_COMMIT_REF_SLUG" || echo "unknown"; })-demo" | awk '{print tolower($0)}')-cleanup"
       if echo "$exist_job_names" | grep -Fx "$current_job_name" >/dev/null; then
-        gcloud run jobs update "$current_job_name" --command="node,cleanup-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=review,env-name=review,build-type=disabled,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0
+        gcloud run jobs update "$current_job_name" --command="node,cleanup-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=review,env-name=review,build-type=disabled,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0 --remove-labels=catladder-run-job
       else
         gcloud run jobs create "$current_job_name" --command="node,cleanup-demo.js" --labels="customer-name=pan,component-name=demo,app-name=jobs,env-type=review,env-name=review,build-type=disabled,cloud-run-job-name=$current_job_name" --image="gcr.io/p/demo" --project=p --region=europe-west6 --memory=512Mi --parallelism=1 --task-timeout=10m --env-vars-file=____envvars.yaml --max-retries=0
       fi

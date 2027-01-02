@@ -71,10 +71,11 @@ export const runDeclaredJob = async (
       );
       const deadline = Date.now() + timeoutSeconds * 1000;
       const filter =
-        buildLogFilter({ kind: "job", name }, { execution }) +
+        buildLogFilter({ kind: "job", name }) +
         ' AND logName="projects/' +
         project +
-        '/logs/cloudaudit.googleapis.com%2Fsystem_event"';
+        '/logs/cloudaudit.googleapis.com%2Fsystem_event"' +
+        ' AND protoPayload.methodName="/Jobs.RunJob"';
       while (Date.now() < deadline) {
         try {
           const entries = JSON.parse(

@@ -18,7 +18,7 @@ export const getLocalRunJobScripts = (
     !["dev", "review"].includes(context.environment.envType) ||
     !getLocalAccessGcpRoles(context.fullConfig, context.env).length
   )
-    return { revoke: [], grant: [], declared: false };
+    return { revoke: [], grant: [], declared: false, removeLabel: false };
   const config = getCloudRunDeployConfig(context);
   const { fullIdentifier } = getGcloudServiceAccountNames(context, {
     name: LOCAL_ACCESS_GCP_SA_NAME,
@@ -34,16 +34,15 @@ export const getLocalRunJobScripts = (
   if (declared) assertLocalAccessRunJob(context, jobName);
   return {
     declared,
-    // Read and edit the policy as a whole: retain etag, other members and conditions.
+    removeLabel: !declared,
+    // Use gcloud's policy projection: the deploy image does not include jq.
     revoke: declared
       ? []
       : [
           'if echo "$exist_job_names" | grep -Fx "$current_job_name" >/dev/null; then',
-          `  gcloud run jobs get-iam-policy "$current_job_name" ${args} --format=json > .local-access-job-policy.json || exit 1`,
-          `  jq -e 'type == "object" and ((.bindings // []) | type == "array")' .local-access-job-policy.json >/dev/null || exit 1`,
-          `  if jq -e --arg member '${member}' '.bindings[]? | select(.role == "${RUN_JOB_ROLE}") | .members[]? | select(. == $member)' .local-access-job-policy.json >/dev/null; then`,
-          `    jq --arg member '${member}' '.bindings |= map(if .role == "${RUN_JOB_ROLE}" then .members -= [$member] else . end) | .bindings |= map(select(.members | length > 0))' .local-access-job-policy.json > .local-access-job-policy-new.json || exit 1`,
-          `    gcloud run jobs set-iam-policy "$current_job_name" .local-access-job-policy-new.json ${args} --quiet >/dev/null || exit 1`,
+          `  local_run_roles="$(gcloud run jobs get-iam-policy "$current_job_name" ${args} --flatten='bindings[].members[]' --filter='bindings.role=${RUN_JOB_ROLE} AND bindings.members=${member}' --format='value(bindings.role)')" || exit 1`,
+          '  if [ -n "$local_run_roles" ]; then',
+          `    gcloud run jobs remove-iam-policy-binding "$current_job_name" ${args} --member='${member}' --role='${RUN_JOB_ROLE}' --quiet >/dev/null || exit 1`,
           "  fi",
           "fi",
         ],
@@ -51,7 +50,7 @@ export const getLocalRunJobScripts = (
       ? []
       : [
           `if gcloud iam service-accounts describe '${fullIdentifier}' --project='${config.projectId}' --format='value(email)' >/dev/null 2>.local-access-account-error; then`,
-          `  gcloud run jobs add-iam-policy-binding "$current_job_name" ${args} --member='${member}' --role='${RUN_JOB_ROLE}' --condition=None >/dev/null || exit 1`,
+          `  gcloud run jobs add-iam-policy-binding "$current_job_name" ${args} --member='${member}' --role='${RUN_JOB_ROLE}' >/dev/null || exit 1`,
           "elif grep -q 'NOT_FOUND:' .local-access-account-error; then",
           '  echo "Warning: local access account missing; run catladder project setup" >&2',
           "else",

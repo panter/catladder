@@ -52,6 +52,9 @@ describe("run declared job transport", () => {
         ["auth", "print-access-token"],
         ["logging", "read"],
       ]);
+      expect(run.mock.calls[1][0][2]).toBe(
+        `resource.type="cloud_run_job" AND resource.labels.job_name="${name}" AND logName="projects/p/logs/cloudaudit.googleapis.com%2Fsystem_event" AND protoPayload.methodName="/Jobs.RunJob"`,
+      );
       expect(JSON.stringify(log.mock.calls)).not.toMatch(
         /PRIVATE_TOKEN|PRIVATE_RESPONSE/,
       );
@@ -64,6 +67,22 @@ describe("run declared job transport", () => {
     fetch.mockRejectedValue(new Error("PRIVATE_TOKEN"));
     expect(await runDeclaredJob("/key", "p", "r", name, 1, log)).toBe(1);
     expect(JSON.stringify(log.mock.calls)).not.toContain("PRIVATE_TOKEN");
+  });
+  it("rejects a 403 even when its body contains an execution name", async () => {
+    const { fetch, run, log } = setup();
+    const json = vi.fn(async () => ({
+      metadata: {
+        name: `projects/p/locations/r/jobs/${name}/executions/${execution}`,
+        env: "PRIVATE_RESPONSE",
+      },
+    }));
+    fetch.mockResolvedValue({ ok: false, json });
+    expect(await runDeclaredJob("/key", "p", "r", name, 1, log)).toBe(1);
+    expect(json).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(
+      /PRIVATE_RESPONSE|abc12/,
+    );
   });
   it("returns unknown at timeout on unrecognized events", async () => {
     vi.useFakeTimers();

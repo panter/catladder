@@ -225,7 +225,11 @@ allowAnyRole never imply them. Custom roles via allowAnyRole remain outside
 these guarantees. Setup grants only deployed jobs labelled secret-free; deploy
 before setup can grant an old job. Deploy revokes undeclared bindings before
 updating jobs and grants declared jobs afterward, before preDeploy. Setup also
-reconciles existing review instances; doctor reports drift. Removing runJobs
+reconciles existing review instances; doctor reports drift without requiring a
+review app to exist. Undeclared jobs lose their secret-free label on deploy
+update or setup, so re-declaring them requires a fresh deploy before setup
+can grant access. Completion polling matches the execution in system events
+without relying on application log labels. Removing runJobs
 takes effect on deploy/setup. Removing localAccess entirely requires setup to
 delete the account; revoke before downgrading. Per-job IAM enforcement, response
 env values, Logging completion shape and audit-log exposure are unverified.

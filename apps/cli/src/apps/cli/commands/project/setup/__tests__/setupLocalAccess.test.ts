@@ -1,4 +1,5 @@
 import type { ComponentContext, Config } from "@catladder/pipeline";
+import { RUN_JOB_SECRET_WARNING } from "@catladder/pipeline";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = { config: {} as Config };
@@ -29,7 +30,7 @@ const config = (vault: unknown) =>
     secrets: { vault },
   }) as unknown as Config;
 
-const io = { log: () => {} } as any;
+const io = { log: vi.fn() } as any;
 
 beforeEach(() => sync.mockClear());
 
@@ -54,5 +55,6 @@ describe("setupLocalAccess vault compatibility", () => {
     state.config = config({ type: "bitwarden" });
     await setupLocalAccess(io, context);
     expect(sync).toHaveBeenCalledTimes(1);
+    expect(io.log).toHaveBeenCalledWith(RUN_JOB_SECRET_WARNING);
   });
 });

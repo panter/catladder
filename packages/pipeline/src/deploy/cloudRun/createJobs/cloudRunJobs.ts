@@ -40,7 +40,7 @@ export const getJobCreateScripts = (context: ComponentContext): string[] => {
     if (!revoke.length) return [];
     const { projectId, region } = getCloudRunDeployConfig(context);
     return [
-      `exist_job_names="$(gcloud run jobs list --filter='metadata.name ~ ${context.env}.*${context.name}' --format='value(name)' --limit=999 --project='${projectId}' --region='${region}')"`,
+      `exist_job_names="$(gcloud run jobs list --filter='metadata.name ~ ${context.env.toLowerCase()}.*${context.name.toLowerCase()}' --format='value(name)' --limit=999 --project='${projectId}' --region='${region}')"`,
       revoke.join("\n"),
     ];
   }
@@ -85,12 +85,12 @@ export const getJobCreateScripts = (context: ComponentContext): string[] => {
 
     return [
       jobIndex === 0
-        ? `exist_job_names="$(\n  ${gcloudRunCmd()} jobs list --filter='metadata.name ~ ${context.env}.*${context.name}' --format='value(name)' --limit=999 --project='${project}' --region='${region}'\n)"`
+        ? `exist_job_names="$(\n  ${gcloudRunCmd()} jobs list --filter='metadata.name ~ ${context.env.toLowerCase()}.*${context.name.toLowerCase()}' --format='value(name)' --limit=999 --project='${project}' --region='${region}'\n)"`
         : null,
       ...(jobIndex === 0 ? getLocalRunRevokeScripts(context) : []),
       `current_job_name="${fullJobName}"`,
       'if echo "$exist_job_names" | grep -Fx "$current_job_name" >/dev/null; then',
-      `  ${gcloudRunCmd()} jobs update "$current_job_name" ${commonDeployArgsString}`,
+      `  ${gcloudRunCmd()} jobs update "$current_job_name" ${commonDeployArgsString}${localRun.removeLabel ? ` --remove-labels=${RUN_JOB_LABEL}` : ""}`,
       "else",
       `  ${gcloudRunCmd()} jobs create "$current_job_name" ${commonDeployArgsString}`,
       "fi",
