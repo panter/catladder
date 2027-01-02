@@ -3,6 +3,7 @@ import {
   getLocalAccessGcpCredentialsEnvVars,
   getLocalAccessGcpRoles,
   isOfDeployType,
+  RUN_JOB_SECRET_WARNING,
 } from "@catladder/pipeline";
 import { getProjectConfig } from "../../../../../config/getProjectConfig";
 import type { IO } from "../../../../../core/types";
@@ -34,6 +35,7 @@ export const setupLocalAccess = async (
     );
   }
 
+  if (roles.length) instance.log(RUN_JOB_SECRET_WARNING);
   instance.log("sync local access service account...");
   await syncLocalAccessServiceAccount(
     instance,

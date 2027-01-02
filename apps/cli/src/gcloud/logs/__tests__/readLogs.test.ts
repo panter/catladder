@@ -1,3 +1,4 @@
+import { runDeclaredJob } from "../../runJob";
 import {
   chmod,
   mkdir,
@@ -10,7 +11,7 @@ import {
 import { existsSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getIsolatedGcloudEnv, readLogEntries } from "../readLogs";
 
 let dir: string;
@@ -42,6 +43,7 @@ echo '[{"timestamp":"2","textPayload":"newer"},{"timestamp":"1","textPayload":"o
   process.env.GOOGLE_APPLICATION_CREDENTIALS = "/users/own/adc.json";
 });
 afterEach(async () => {
+  vi.unstubAllGlobals();
   process.env = oldEnv;
   await rm(dir, { recursive: true, force: true });
 });
@@ -113,4 +115,51 @@ describe("getIsolatedGcloudEnv", () => {
     expect(env.GCLOUD_PROJECT).toBeUndefined();
     expect(env.CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE).toBeUndefined();
   });
+});
+
+it("run-job isolates gcloud auth and leaves the personal config unchanged", async () => {
+  const job = "demo-dev-web-seed";
+  const execution = `${job}-abc12`;
+  const event = {
+    protoPayload: {
+      methodName: "/Jobs.RunJob",
+      resourceName: `namespaces/proj/executions/${execution}`,
+      response: {
+        status: { conditions: [{ type: "Completed", status: "True" }] },
+      },
+    },
+  };
+  await writeFile(
+    join(dir, "bin", "gcloud"),
+    `#!/bin/sh
+ echo "$*" >> "${dir}/run-calls"
+ echo data > "$CLOUDSDK_CONFIG/credentials.db"
+ if [ "$1" = "auth" ]; then echo private-token; else echo '${JSON.stringify([event])}'; fi
+`,
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        metadata: {
+          name: `projects/proj/locations/r/jobs/${job}/executions/${execution}`,
+        },
+      }),
+    })),
+  );
+  const output: string[] = [];
+  expect(
+    await runDeclaredJob("/key", "proj", "r", job, 1, (s) => output.push(s)),
+  ).toBe(0);
+  expect(await readdir(join(home, ".config", "gcloud"))).toEqual(["marker"]);
+  expect(
+    await readFile(join(home, ".config", "gcloud", "marker"), "utf8"),
+  ).toBe("mine");
+  expect(output.join("\n")).not.toContain("private-token");
+  const calls = await readFile(join(dir, "run-calls"), "utf8");
+  expect(calls).toContain("auth print-access-token");
+  expect(calls).not.toMatch(
+    /jobs (describe|execute)|executions describe|overrides/,
+  );
 });

@@ -1,9 +1,14 @@
+import { inspectLocalAccessJobs } from "../../../../../gcloud/localAccessJobs";
 import type { ComponentContext, Config } from "@catladder/pipeline";
 import {
   diffRoleBindings,
   getLocalAccessGcpCredentialsEnvVars,
   getLocalAccessGcpRoles,
   isOfDeployType,
+  validateLocalAccessRunJobs,
+  getLocalAccessRunJobs,
+  getRunJobRefusal,
+  RUN_JOB_ROLE,
 } from "@catladder/pipeline";
 import {
   getLocalAccessServiceAccountNames,
@@ -33,6 +38,15 @@ export const checkLocalAccess = async (
     const label = `${context.env}:${context.name}`;
     let declared: string[];
     try {
+      validateLocalAccessRunJobs(config);
+      for (const job of getLocalAccessRunJobs(
+        config,
+        context.env,
+        context.name,
+      )) {
+        const refusal = getRunJobRefusal(context, job);
+        if (refusal) throw new Error(`refused ${job}: ${refusal}`);
+      }
       declared = getLocalAccessGcpRoles(config, context.env);
       getLocalAccessGcpCredentialsEnvVars(config, context.name);
     } catch (e) {
@@ -56,17 +70,23 @@ export const checkLocalAccess = async (
           member,
         )
       : [];
+    const jobs = exists
+      ? await inspectLocalAccessJobs(context, deployConfig.projectId)
+      : [];
     const keyCount = exists
       ? (await listUserManagedKeyIds(fullIdentifier)).length
       : 0;
     return {
       label,
+      env: context.env,
+      componentName: context.name,
       declared,
       fullIdentifier,
       exists,
       bound,
       conditional,
       keyCount,
+      jobs,
     };
   });
 
@@ -108,6 +128,42 @@ export const checkLocalAccess = async (
     } else if (!exists) {
       report.fail(`${label}: ${fullIdentifier} does not exist`, heal);
     } else {
+      for (const declaredJob of getLocalAccessRunJobs(
+        config,
+        result.env,
+        result.componentName,
+      )) {
+        if (!result.jobs.some((job) => job.jobName === declaredJob))
+          report.fail(
+            `${label}: declared job ${declaredJob} needs a deploy`,
+            heal,
+          );
+      }
+      for (const job of result.jobs) {
+        const bindings = job.bindings.filter((b) =>
+          b.members?.includes(`serviceAccount:${fullIdentifier}`),
+        );
+        if (job.declared && !job.labeled)
+          report.fail(
+            `${label}: ${job.name} needs a deploy (missing secret-free label)`,
+            heal,
+          );
+        if (
+          job.declared &&
+          job.labeled &&
+          !bindings.some((b) => b.role === RUN_JOB_ROLE && !b.condition)
+        )
+          report.fail(`${label}: ${job.name} missing run binding`, heal);
+        if (
+          bindings.some(
+            (b) => !job.declared || b.condition || b.role !== RUN_JOB_ROLE,
+          )
+        )
+          report.fail(
+            `${label}: ${job.name} has undeclared or conditional job bindings`,
+            heal,
+          );
+      }
       const { missing, extra } = diffRoleBindings(declared, bound);
       if (missing.length > 0) {
         report.fail(

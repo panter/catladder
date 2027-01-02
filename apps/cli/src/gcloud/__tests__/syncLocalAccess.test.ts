@@ -10,6 +10,15 @@ vi.mock("child-process-promise", () => ({
     return { stdout: responses(cmd) ?? "" };
   },
 }));
+vi.mock("../localAccessJobs", () => ({
+  syncLocalAccessJobs: async (
+    _context: unknown,
+    _project: string,
+    enabled: boolean,
+  ) => {
+    calls.push(`sync-job-bindings enabled=${enabled}`);
+  },
+}));
 vi.mock("../serviceAccounts", () => ({ accountExists: async () => true }));
 vi.mock("fs/promises", async (orig) => ({
   ...(await orig<object>()),
@@ -158,6 +167,7 @@ describe("syncLocalAccessServiceAccount", () => {
     );
     expect(removeIdx).toBeGreaterThan(-1);
     expect(deleteIdx).toBeGreaterThan(removeIdx);
+    expect(calls[0]).toBe("sync-job-bindings enabled=false");
   });
 
   it("keeps the vault and old keys untouched when creating the key fails", async () => {

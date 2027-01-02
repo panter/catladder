@@ -1,3 +1,7 @@
+import { inspectLocalAccessJobs } from "../../../../../../gcloud/localAccessJobs";
+vi.mock("../../../../../../gcloud/localAccessJobs", () => ({
+  inspectLocalAccessJobs: vi.fn(async () => []),
+}));
 import type { ComponentContext, Config } from "@catladder/pipeline";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -54,6 +58,7 @@ const run = async (
 beforeEach(() => {
   state.exists = true;
   state.keys = ["k1"];
+  vi.mocked(inspectLocalAccessJobs).mockResolvedValue([]);
 });
 
 describe("checkLocalAccess", () => {
@@ -135,4 +140,46 @@ describe("checkLocalAccess", () => {
     );
     expect(out.join("\n")).toMatch(/fail:.*declared by both/);
   });
+});
+
+it("reports missing, undeclared, unlabelled and conditional job bindings", async () => {
+  const member =
+    "serviceAccount:local-diag-acme-shop-dev-web@p.iam.gserviceaccount.com";
+  vi.mocked(inspectLocalAccessJobs).mockResolvedValue([
+    {
+      name: "missing",
+      declared: true,
+      labeled: true,
+      bindings: [],
+      policy: {},
+    },
+    {
+      name: "unlabelled",
+      declared: true,
+      labeled: false,
+      bindings: [],
+      policy: {},
+    },
+    {
+      name: "extra",
+      declared: false,
+      labeled: true,
+      bindings: [{ role: "roles/run.invoker", members: [member] }],
+      policy: {},
+    },
+    {
+      name: "conditional",
+      declared: true,
+      labeled: true,
+      bindings: [
+        { role: "roles/run.invoker", members: [member], condition: {} },
+      ],
+      policy: {},
+    },
+  ]);
+  const output = (await run(config())).join("\n");
+  expect(output).toMatch(/missing run binding/);
+  expect(output).toMatch(/missing secret-free label/);
+  expect(output).toMatch(/extra.*undeclared or conditional/);
+  expect(output).toMatch(/conditional.*undeclared or conditional/);
 });

@@ -203,6 +203,33 @@ The variable lands in the component's `.env` (e.g. `apps/web/.env`), not
 in a root `.env`: scripts run from the repo root must load that file
 (`node --env-file-if-exists=apps/web/.env …`).
 
+## Opt-in dev/review job reruns
+
+Declare `environments.<env>.localAccess.gcp.runJobs: { component: ["seed"] }`
+with `presets: ["logs"]`. Only dev/review types are allowed, never the
+project default. Run `catladder project setup`, deploy, then `catenv`.
+Use `catladder run-job review:demo --job seed --review-slug pr112 --timeout 300`.
+No argument/env overrides; the isolated local key runs the deployed job.
+Exit 0: success; 1: failed/not started; 2: unknown at timeout. Read details with
+`catladder logs review:demo --job seed --review-slug pr112 --execution <id>`.
+
+Run responses may expose deployed env values (unverified). Refuse jobs of
+components with secrets (including Cloud SQL's DB_PASSWORD) and non-generated
+shell references in public vars, args or commands. No refusal override. A
+project-defined reset/seed job is allowed only when secret-free; it grants no
+Cloud SQL rights. Cloud SQL reset jobs remain refused until Secret Manager
+(cat-92k.7) or live proof allows them.
+
+Only the job-level roles/run.invoker binding grants reruns; presets and
+allowAnyRole never imply them. Custom roles via allowAnyRole remain outside
+these guarantees. Setup grants only deployed jobs labelled secret-free; deploy
+before setup can grant an old job. Deploy revokes undeclared bindings before
+updating jobs and grants declared jobs afterward, before preDeploy. Setup also
+reconciles existing review instances; doctor reports drift. Removing runJobs
+takes effect on deploy/setup. Removing localAccess entirely requires setup to
+delete the account; revoke before downgrading. Per-job IAM enforcement, response
+env values, Logging completion shape and audit-log exposure are unverified.
+
 ## Related skills
 
 - `catladder-config` — general catladder.ts structure and regeneration

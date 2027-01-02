@@ -1,3 +1,4 @@
+import { validateLocalAccessRunJobs } from "../localAccess";
 import type { CreateAllComponentsContextProps } from "../context/createAllComponentsContext";
 import { createAllComponentsContext } from "../context/createAllComponentsContext";
 import { createWorkspaceContext } from "../context/createWorkspaceContext";
@@ -34,6 +35,7 @@ export const createAllJobs = async ({
   trigger,
   pipelineType,
 }: CreateAllComponentsContextProps): Promise<AllCatladderJobs> => {
+  validateLocalAccessRunJobs(config);
   const allComponentsContext = await createAllComponentsContext({
     config,
     trigger,

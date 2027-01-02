@@ -839,3 +839,59 @@ export const config = {
   `apps/web/.env`), not a root `.env`. A script that runs from the repo
   root must load that file, e.g.
   `node --env-file-if-exists=apps/web/.env packages/evals/src/cli.ts`.
+
+### Opt-in dev/review job reruns
+
+Declare the jobs that the local diagnosis account may rerun, per environment:
+
+```ts
+environments: {
+  review: {
+    localAccess: {
+      gcp: { presets: ["logs"], runJobs: { demo: ["seed"] } },
+    },
+  },
+},
+// In components.demo.deploy.jobs:
+// seed: { image: "gcr.io/my-project/demo", command: ["node", "seed-demo.js"] }
+// A project can similarly declare db-reset: { command: ["node", "reset-db.js"] }.
+```
+
+Run `catladder project setup`, deploy, then run `catenv` to obtain the key.
+Use `catladder run-job review:demo --job seed --review-slug pr112 --timeout 300`.
+The job runs exactly as deployed; argument and environment overrides are unavailable.
+A reset/seed job is project code; the local account gets no Cloud SQL permissions.
+
+**Run responses may expose deployed env values; this is unverified.** Jobs on a
+component with secrets, including Cloud SQL's `DB_PASSWORD`, are refused. Public
+vars, job args and commands containing non-generated shell references are also
+refused: an unquoted deploy heredoc can expand CI or job-only secrets. A reset
+job using Cloud SQL is therefore refused until Secret Manager delivery or a live
+response check permits it. There is no override for this refusal.
+
+`runJobs` is allowed only in dev/review environments, never in the project
+`localAccess` default. An env declaration replaces that default, so repeat the
+`logs` preset. `roles/run.invoker` is bound to each declared, secret-free labelled
+job; it is never added at project level. Presets and `allowAnyRole` grant no run
+right. Custom roles granted via `allowAnyRole` remain the owner's responsibility
+and can fall outside these limits.
+
+Deploy revokes stale job bindings before updating jobs, then labels and grants
+declared jobs before pre-deploy execution. Setup also reconciles existing review
+instances (`mr<number>` / `pr<number>`); jobs without the label need a deploy
+before setup can grant them. Doctor reports missing, extra and conditional job
+bindings and refused declarations. Removing a job from `runJobs` takes effect at
+the next deploy or `project setup`. Removing all of `localAccess` requires
+`project setup` to delete the account. Remove access before downgrading to a
+version that does not reconcile job bindings.
+
+The command prints the execution name and result, never the run response or token.
+Exit codes: 0 success, 1 failed/not started, 2 result unknown at timeout.
+Use `catladder logs review:demo --job seed --review-slug pr112 --execution <id>`
+to investigate. Unrecognised Logging events produce an unknown result.
+
+Live per-job IAM enforcement, env values in the run response, Logging completion
+event shape and audit-log exposure remain unverified. Fixtures do not establish
+GCP behavior. References: [Cloud Run execution](https://docs.cloud.google.com/run/docs/execute/jobs),
+[IAM permissions](https://docs.cloud.google.com/iam/docs/roles-permissions/run),
+[system events](https://docs.cloud.google.com/run/docs/audit-logging#system-events).

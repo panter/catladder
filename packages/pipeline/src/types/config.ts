@@ -316,6 +316,15 @@ export const isEnvironmentDisabled = (
 export type LocalAccessGcpPreset = "logs" | "vertex";
 
 export type LocalAccessGcpConfig = {
+  /**
+   * Opt-in job reruns, component -> declared job names. Declare only under
+   * environments.<dev/review env>.localAccess, with the logs preset.
+   * Runs exactly as deployed; no overrides. Run responses may expose env
+   * values (unverified), so jobs with secrets (including Cloud SQL's
+   * DB_PASSWORD) or non-generated shell references are refused.
+   * Per-job roles/run.invoker only; presets/allowAnyRole imply no run right.
+   */
+  runJobs?: Record<string, string[]>;
   /** preset role bundles, see {@link LocalAccessGcpPreset} */
   presets?: LocalAccessGcpPreset[];
   /**
@@ -347,8 +356,8 @@ export type LocalAccessGcpConfig = {
 };
 
 /**
- * which access LOCAL use gets for an env (read-only, unless a preset
- * like `vertex` says otherwise). `project setup`
+ * which access LOCAL use gets for an env (read-only unless a preset
+ * like `vertex` or explicit dev/review `runJobs` declares otherwise). `project setup`
  * creates a dedicated service account per component/env, grants exactly
  * these bindings (and removes bindings no longer declared) and stores
  * its key in the secret store under the `local` env — never in CI

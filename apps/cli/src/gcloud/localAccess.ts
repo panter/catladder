@@ -1,3 +1,4 @@
+import { syncLocalAccessJobs } from "./localAccessJobs";
 import type { ComponentContext } from "@catladder/pipeline";
 import {
   diffRoleBindings,
@@ -164,6 +165,13 @@ export const syncLocalAccessServiceAccount = async (
   );
   const exists = await accountExists(fullIdentifier);
 
+  await syncLocalAccessJobs(
+    context,
+    projectId,
+    exists && roles.length > 0,
+    io.log.bind(io),
+  );
+
   if (roles.length === 0) {
     if (exists) {
       io.log(`local access no longer declared, removing ${fullIdentifier}...`);
@@ -181,6 +189,8 @@ export const syncLocalAccessServiceAccount = async (
       `gcloud iam service-accounts create ${fullName} --display-name="${context.fullConfig.customerName}-${context.fullConfig.appName} ${context.env}:${context.name} | Catladder local access (read-only)" --project="${projectId}" --description="Read-only access for local use (agents, scripts)"`,
     );
   }
+  if (!exists)
+    await syncLocalAccessJobs(context, projectId, true, io.log.bind(io));
   await syncBindings(io, projectId, fullIdentifier, roles);
 
   const secretName = getLocalAccessGcpSecretName(context.env);

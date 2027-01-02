@@ -51,9 +51,7 @@ const resolveReviewSlug = (
       `${context.env}:${context.name} is a review env, pass the review app with --review-slug (e.g. pr112 or mr12)`,
     );
   }
-  return name
-    .split(String(slugExpression).toLowerCase())
-    .join(reviewSlug.toLowerCase());
+  return name.split(String(slugExpression)).join(reviewSlug.toLowerCase());
 };
 
 /**
@@ -69,6 +67,24 @@ export const resolveLogTarget = (
       `${context.env}:${context.name} is not deployed to google cloud run`,
     );
   }
+  // Resolve the slug before naming transforms turn BashExpression into a
+  // shell lowercase command. No shell evaluation is needed or permitted here.
+  context = {
+    ...context,
+    environment: {
+      ...context.environment,
+      fullName: resolveReviewSlug(
+        context,
+        String(context.environment.fullName),
+        options.reviewSlug,
+      ),
+      slugPrefix: resolveReviewSlug(
+        context,
+        String(context.environment.slugPrefix),
+        options.reviewSlug,
+      ),
+    },
+  };
   if (options.job) {
     const entry = getCloudRunJobsWithNames(context).find(
       (j) => j.jobName === options.job,
