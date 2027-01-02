@@ -327,3 +327,12 @@ when a newer version of [@catladder/cli][catladder-cli-npm] results in a
 different pipeline output. With direnv this happens as you enter the
 project directory; otherwise run `yarn catenv` (or `direnv reload`)
 yourself and commit the result.
+
+### Job reruns with the local diagnosis key
+
+`environments.<dev/review env>.localAccess.gcp.runJobs` opts specific jobs into
+`catladder run-job`. The run response may expose deployed env values (unverified),
+so components with secrets (Cloud SQL includes DB_PASSWORD) and non-generated
+shell references in public vars or job args/commands are refused. There is no
+argument/env override. See [Cloud Run job reruns](./deploy/google_cloud_run.md#opt-in-devreview-job-reruns)
+for setup, removal and the reset/seed example.

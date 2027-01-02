@@ -10,7 +10,19 @@ vi.mock("child-process-promise", () => ({
     return { stdout: responses(cmd) ?? "" };
   },
 }));
-vi.mock("../serviceAccounts", () => ({ accountExists: async () => true }));
+vi.mock("../localAccessJobs", () => ({
+  syncLocalAccessJobs: async (
+    _context: unknown,
+    _project: string,
+    enabled: boolean,
+  ) => {
+    calls.push(`sync-job-bindings enabled=${enabled}`);
+  },
+}));
+const account = vi.hoisted(() => ({ exists: true }));
+vi.mock("../serviceAccounts", () => ({
+  accountExists: async () => account.exists,
+}));
 vi.mock("fs/promises", async (orig) => ({
   ...(await orig<object>()),
   readFile: async () =>
@@ -70,9 +82,31 @@ const setup = (opts: { stored?: string; keys: string[]; bindings: any[] }) => {
 
 beforeEach(() => {
   calls.length = 0;
+  account.exists = true;
 });
 
 describe("syncLocalAccessServiceAccount", () => {
+  it("does not sync jobs when no account or roles exist", async () => {
+    const { io } = setup({ keys: [], bindings: [] });
+    account.exists = false;
+    await syncLocalAccessServiceAccount(io, context, "p", []);
+    expect(calls).toEqual([]);
+  });
+  it("syncs jobs once, after creating a missing account", async () => {
+    const { io } = setup({ keys: [], bindings: [] });
+    account.exists = false;
+    await syncLocalAccessServiceAccount(io, context, "p", [
+      "roles/logging.viewer",
+    ]);
+    expect(calls.filter((c) => c.startsWith("sync-job-bindings"))).toEqual([
+      "sync-job-bindings enabled=true",
+    ]);
+    expect(
+      calls.findIndex((c) => c.startsWith("sync-job-bindings")),
+    ).toBeGreaterThan(
+      calls.findIndex((c) => c.includes("service-accounts create")),
+    );
+  });
   it("adds missing roles, never touches other members, and reads the vault uncached", async () => {
     const { io, manager, vault } = setup({
       keys: ["new"],
@@ -158,6 +192,7 @@ describe("syncLocalAccessServiceAccount", () => {
     );
     expect(removeIdx).toBeGreaterThan(-1);
     expect(deleteIdx).toBeGreaterThan(removeIdx);
+    expect(calls[0]).toBe("sync-job-bindings enabled=false");
   });
 
   it("keeps the vault and old keys untouched when creating the key fails", async () => {

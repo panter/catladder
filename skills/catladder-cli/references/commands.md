@@ -314,6 +314,15 @@ Initializes all environments and creates required resources, service accounts, e
 
 - `component` (positional): component name
 
+## `catladder run-job [envComponent]`
+
+rerun an explicitly declared dev/review Cloud Run job as deployed, using the local access key (no overrides)
+
+- `envComponent` (positional): environment:component
+- `--job <value>`: declared Cloud Run job name
+- `--review-slug <value>`: review app, e.g. pr112 or mr12
+- `--timeout <value>`: seconds to wait for the execution result (default: 300)
+
 ## `catladder security audit ci-job [path] [token] [mainBranch] [projectId] [userId]`
 
 Evaluates security audit document. Creates MR with template if missing.

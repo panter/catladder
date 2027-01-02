@@ -163,3 +163,31 @@ execution's log stream gives the cause and Monitoring gives the
   Admin Activity audit logs are stored in `_Required`.
 - [Notification channel GET](https://docs.cloud.google.com/monitoring/api/ref_v3/rest/v3/projects.notificationChannels/get):
   private key material may be truncated or omitted; live masking is unverified.
+
+## Opt-in actions: dev/review job reruns
+
+An environment can declare `localAccess.gcp.runJobs` as component -> job names,
+with the logs preset. The project default and non-dev/review types are refused.
+The dedicated account receives roles/run.invoker only on each declared job,
+never at project scope. No read, override, cancellation, Cloud SQL or service
+account permission is added. The generic roles list rejects invoker and job
+executor roles even with allowAnyRole; custom roles remain the owner's risk.
+
+The run request has an empty body and uses an isolated local-key gcloud config.
+Only an execution identifier and recognized terminal status are printed; unknown
+Logging events time out with exit 2. No run response or token is printed.
+
+Live IAM enforcement, run response env values, completion event shape and
+audit-log exposure (cat-q5o2) remain unverified. Until verified, reject components
+with any runtime secrets (Cloud SQL has DB_PASSWORD), and any non-generated
+shell reference in resolved env values, job commands or args. Exact generated
+build-info/review expressions are allowed. This accounts for deploy heredoc
+expansion of CI/job-only secrets even in public vars. No bypass is supplied.
+
+Deploy revokes stale bindings before changing job env, then labels and grants
+safe declared jobs before preDeploy. Setup removes undeclared/refused bindings,
+including before account deletion, and only grants labelled jobs. An old job
+needs a deploy; doctor reports drift. Removing all localAccess needs setup.
+Projects can declare a reset/seed job, but Cloud SQL reset jobs remain refused
+pending Secret Manager (cat-92k.7) or live response proof. Roll back by removing
+runJobs and running setup before downgrading.

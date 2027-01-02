@@ -68,6 +68,9 @@ export const getDeniedLocalAccessRoleReason = (
   if (name === "owner" || name === "editor") {
     return "owner/editor are full write roles";
   }
+  if (/^run\.jobsExecutor/i.test(name)) {
+    return "job execution rights must be declared through dev/review runJobs";
+  }
   const last = name.split(".").pop() ?? name;
   if (/admin$/i.test(last)) {
     return "admin roles can change resources";
@@ -220,3 +223,5 @@ export const getLocalAccessGcpCredentialsEnvVars = (
   }
   return vars;
 };
+
+export * from "./runJobs";

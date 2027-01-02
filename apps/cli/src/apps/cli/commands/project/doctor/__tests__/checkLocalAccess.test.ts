@@ -1,4 +1,9 @@
+import { inspectLocalAccessJobs } from "../../../../../../gcloud/localAccessJobs";
+vi.mock("../../../../../../gcloud/localAccessJobs", () => ({
+  inspectLocalAccessJobs: vi.fn(async () => []),
+}));
 import type { ComponentContext, Config } from "@catladder/pipeline";
+import { createComponentContext } from "@catladder/pipeline";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = { exists: true, keys: ["k1"] as string[] };
@@ -35,6 +40,7 @@ const run = async (
   cfg: Config,
   bound: string[] = ["roles/logging.viewer"],
   conditional: string[] = [],
+  ctx = context,
 ) => {
   const out: string[] = [];
   const report = {
@@ -47,16 +53,67 @@ const run = async (
     getUnconditionalRolesOfMember: async () => bound,
     getConditionalRolesOfMember: async () => conditional,
   } as any;
-  await checkLocalAccess(report, cfg, [context], inspector);
+  await checkLocalAccess(report, cfg, [ctx], inspector);
   return out;
 };
 
 beforeEach(() => {
   state.exists = true;
   state.keys = ["k1"];
+  vi.mocked(inspectLocalAccessJobs).mockResolvedValue([]);
 });
 
 describe("checkLocalAccess", () => {
+  const jobConfig = (env: string) =>
+    config({
+      store: { gcloudProjects: { p: { projectNumber: "123" } } },
+      environments: {
+        [env]: {
+          localAccess: {
+            gcp: { presets: ["logs"], runJobs: { web: ["seed"] } },
+          },
+        },
+      },
+      components: {
+        web: {
+          dir: ".",
+          build: false,
+          deploy: {
+            ...cloudRun,
+            type: "google-cloudrun",
+            jobs: { seed: { command: "true" } },
+          },
+        },
+      },
+    });
+  it.each(["dev", "review"])(
+    "handles an absent declared %s job",
+    async (env) => {
+      const cfg = jobConfig(env);
+      const ctx = await createComponentContext({
+        config: cfg,
+        env,
+        componentName: "web",
+      });
+      const out = (await run(cfg, ["roles/logging.viewer"], [], ctx)).join(
+        "\n",
+      );
+      if (env === "review") expect(out).not.toMatch(/fail:/);
+      else expect(out).toMatch(/fail:.*declared job seed needs a deploy/);
+    },
+  );
+  it("reports a refused secret-bearing job declaration", async () => {
+    const cfg = jobConfig("dev");
+    cfg.components.web.vars = { secret: ["TOKEN"] };
+    const ctx = await createComponentContext({
+      config: cfg,
+      env: "dev",
+      componentName: "web",
+    });
+    expect((await run(cfg, [], [], ctx)).join("\n")).toMatch(
+      /fail:.*refused seed:.*secret env/,
+    );
+  });
   it("is silent without a declaration and without an account", async () => {
     state.exists = false;
     expect(await run(config({ localAccess: undefined }))).toEqual([]);
@@ -135,4 +192,46 @@ describe("checkLocalAccess", () => {
     );
     expect(out.join("\n")).toMatch(/fail:.*declared by both/);
   });
+});
+
+it("reports missing, undeclared, unlabelled and conditional job bindings", async () => {
+  const member =
+    "serviceAccount:local-diag-acme-shop-dev-web@p.iam.gserviceaccount.com";
+  vi.mocked(inspectLocalAccessJobs).mockResolvedValue([
+    {
+      name: "missing",
+      declared: true,
+      labeled: true,
+      bindings: [],
+      policy: {},
+    },
+    {
+      name: "unlabelled",
+      declared: true,
+      labeled: false,
+      bindings: [],
+      policy: {},
+    },
+    {
+      name: "extra",
+      declared: false,
+      labeled: true,
+      bindings: [{ role: "roles/run.invoker", members: [member] }],
+      policy: {},
+    },
+    {
+      name: "conditional",
+      declared: true,
+      labeled: true,
+      bindings: [
+        { role: "roles/run.invoker", members: [member], condition: {} },
+      ],
+      policy: {},
+    },
+  ]);
+  const output = (await run(config())).join("\n");
+  expect(output).toMatch(/missing run binding/);
+  expect(output).toMatch(/missing secret-free label/);
+  expect(output).toMatch(/extra.*undeclared or conditional/);
+  expect(output).toMatch(/conditional.*undeclared or conditional/);
 });

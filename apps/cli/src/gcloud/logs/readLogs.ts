@@ -41,13 +41,20 @@ const MAX_BUFFER = 256 * 1024 * 1024;
 export const withIsolatedGcloud = async <T>(
   keyFile: string,
   projectId: string,
-  fn: (run: (args: string[]) => Promise<string>) => Promise<T>,
+  fn: (
+    run: (args: string[], timeoutMs?: number) => Promise<string>,
+  ) => Promise<T>,
 ): Promise<T> => {
   const configDir = await mkdtemp(join(tmpdir(), "catladder-gcloud-"));
   const env = getIsolatedGcloudEnv(configDir, projectId);
-  const run = async (args: string[]) =>
-    (await execFileAsync("gcloud", args, { env, maxBuffer: MAX_BUFFER }))
-      .stdout;
+  const run = async (args: string[], timeoutMs?: number) =>
+    (
+      await execFileAsync("gcloud", args, {
+        env,
+        maxBuffer: MAX_BUFFER,
+        timeout: timeoutMs,
+      })
+    ).stdout;
   try {
     await run([
       "auth",
